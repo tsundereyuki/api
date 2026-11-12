@@ -1,4 +1,6 @@
 import { Elysia, redirect, t } from "elysia"
+import { SpotifyStatusStream } from "../../lib/spotify-status-stream"
+import type { SpotifyCurrentlyPlaying } from "../../types/spotify"
 import {
   SpotifyApiError,
   SpotifyAuthError,
@@ -26,7 +28,7 @@ function handleError(err: any, set: { status?: number | string }) {
     return {
       success: false,
       error: err.message,
-      loginUrl: "/api/v2/spotify/login",
+      loginUrl: "/v2/spotify/login",
     }
   }
   if (err instanceof SpotifyApiError) {
@@ -37,7 +39,36 @@ function handleError(err: any, set: { status?: number | string }) {
   return { success: false, error: err?.message || "Internal server error" }
 }
 
-export const spotifyRoute = new Elysia({ prefix: "/api/v2/spotify" })
+export function createSpotifyWebSocketRoute(
+  readStatus: () => Promise<SpotifyCurrentlyPlaying> = () => getCurrentlyPlaying(true),
+  intervalMs = 3000,
+) {
+  const stream = new SpotifyStatusStream(async () => {
+    try {
+      return { success: true, data: await readStatus() }
+    } catch (err) {
+      return { ...handleError(err, {}), success: false }
+    }
+  }, intervalMs)
+
+  return new Elysia()
+    .ws("/ws/spotify", {
+      open(ws) { stream.connect(ws) },
+      close(ws) { stream.disconnect(ws.id) },
+      maxPayloadLength: 1024,
+      backpressureLimit: 64 * 1024,
+      closeOnBackpressureLimit: true,
+      ...detail(
+        "Spotify playback status (WebSocket)",
+        "Connect with WebSocket to receive { success: true, data } snapshots immediately and every three seconds. " +
+        "Uses the same data as /v2/spotify/now-playing. Errors are sent as { success: false, error, loginUrl? }; " +
+        "the connection stays open and retries automatically. No client messages are required. Requires the Bun server.",
+      ),
+    })
+    .onStop(() => { stream.stop() })
+}
+
+export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
   .get(
     "",
     async ({ query, set }) => {
@@ -55,12 +86,13 @@ export const spotifyRoute = new Elysia({ prefix: "/api/v2/spotify" })
         return {
           success: true,
           authorized: false,
-          message: "Spotify integration is ready but not authorized. Visit /api/v2/spotify/login to authenticate.",
-          loginUrl: "/api/v2/spotify/login",
+          message: "Spotify integration is ready but not authorized. Visit /v2/spotify/login to authenticate.",
+          loginUrl: "/v2/spotify/login",
           endpoints: {
-            nowPlaying: "/api/v2/spotify/now-playing",
-            recent: "/api/v2/spotify/recent",
-            login: "/api/v2/spotify/login",
+            nowPlaying: "/v2/spotify/now-playing",
+            ws: "/ws/spotify",
+            recent: "/v2/spotify/recent",
+            login: "/v2/spotify/login",
           },
         }
       }
@@ -122,7 +154,7 @@ export const spotifyRoute = new Elysia({ prefix: "/api/v2/spotify" })
     {
       ...detail(
         "Get Spotify Currently Playing Song (Alias)",
-        "Alias for /api/v2/spotify/now-playing.",
+        "Alias for /v2/spotify/now-playing.",
       ),
       query: t.Object({
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
@@ -171,7 +203,7 @@ export const spotifyRoute = new Elysia({ prefix: "/api/v2/spotify" })
         return handleError(err, set)
       }
     },
-    detail("Spotify OAuth Login (Alias)", "Alias for /api/v2/spotify/login."),
+    detail("Spotify OAuth Login (Alias)", "Alias for /v2/spotify/login."),
   )
   .get(
     "/callback",
@@ -195,7 +227,7 @@ export const spotifyRoute = new Elysia({ prefix: "/api/v2/spotify" })
 
         return {
           success: true,
-          message: "Spotify authorized successfully! Your currently playing song is now live at /api/v2/spotify/now-playing.",
+          message: "Spotify authorized successfully! Your currently playing song is now live at /v2/spotify/now-playing.",
           refreshToken: tokens.refresh_token,
           tip: "To persist your session across restarts without Redis, you can also add this refresh token to your .env: SPOTIFY_REFRESH_TOKEN=" + (tokens.refresh_token || ""),
         }
@@ -233,7 +265,7 @@ export const spotifyRoute = new Elysia({ prefix: "/api/v2/spotify" })
 
         return {
           success: true,
-          message: "Spotify authorized successfully! Your currently playing song is now live at /api/v2/spotify/now-playing.",
+          message: "Spotify authorized successfully! Your currently playing song is now live at /v2/spotify/now-playing.",
           refreshToken: tokens.refresh_token,
           tip: "To persist your session across restarts without Redis, you can also add this refresh token to your .env: SPOTIFY_REFRESH_TOKEN=" + (tokens.refresh_token || ""),
         }
@@ -242,7 +274,7 @@ export const spotifyRoute = new Elysia({ prefix: "/api/v2/spotify" })
       }
     },
     {
-      ...detail("Spotify OAuth Callback (Alias)", "Alias for /api/v2/spotify/callback."),
+      ...detail("Spotify OAuth Callback (Alias)", "Alias for /v2/spotify/callback."),
       query: t.Object({
         code: t.Optional(t.String({ description: "Authorization code returned by Spotify" })),
         error: t.Optional(t.String({ description: "Error returned by Spotify" })),
@@ -251,5 +283,5 @@ export const spotifyRoute = new Elysia({ prefix: "/api/v2/spotify" })
   )
 
 export const spotifyRedirects = new Elysia()
-  .get("/v2/spotify", ({ redirect: redir }) => redir("/api/v2/spotify", 308))
-  .get("/v2/spotify/*", ({ params, redirect: redir }) => redir(`/api/v2/spotify/${params["*"]}`, 308))
+  .get("/api/v2/spotify", ({ request, redirect }) => redirect(`/v2/spotify${new URL(request.url).search}`, 308))
+  .get("/api/v2/spotify/*", ({ params, request, redirect }) => redirect(`/v2/spotify/${params["*"]}${new URL(request.url).search}`, 308))

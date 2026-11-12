@@ -19,15 +19,15 @@ describe("Last.fm API Integration", () => {
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.endpoints.lastfm).toBeDefined()
-    expect(json.endpoints.lastfm.root).toBe("/api/v2/lastfm")
-    expect(json.endpoints.lastfm.nowPlaying).toBe("/api/v2/lastfm/now-playing")
+    expect(json.endpoints.lastfm.root).toBe("/v2/lastfm")
+    expect(json.endpoints.lastfm.nowPlaying).toBe("/v2/lastfm/now-playing")
   })
 
-  it("returns 200 with service info at /api/v2/lastfm when no username is provided", async () => {
+  it("returns 200 with service info at /v2/lastfm when no username is provided", async () => {
     delete process.env.LASTFM_USERNAME
     delete process.env.LASTFM_API_KEY
 
-    const res = await app.handle(new Request("http://localhost/api/v2/lastfm"))
+    const res = await app.handle(new Request("http://localhost/v2/lastfm"))
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.success).toBe(true)
@@ -39,7 +39,7 @@ describe("Last.fm API Integration", () => {
     delete process.env.LASTFM_API_KEY
     process.env.LASTFM_USERNAME = "someuser"
 
-    const res = await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing"))
+    const res = await app.handle(new Request("http://localhost/v2/lastfm/now-playing"))
     expect(res.status).toBe(503)
     const json = await res.json()
     expect(json.success).toBe(false)
@@ -50,23 +50,23 @@ describe("Last.fm API Integration", () => {
     process.env.LASTFM_API_KEY = "dummy_key"
     delete process.env.LASTFM_USERNAME
 
-    const res = await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing"))
+    const res = await app.handle(new Request("http://localhost/v2/lastfm/now-playing"))
     expect(res.status).toBe(400)
     const json = await res.json()
     expect(json.success).toBe(false)
     expect(json.error).toContain("Username is required")
   })
 
-  it("redirects /v2/lastfm to /api/v2/lastfm", async () => {
-    const res = await app.handle(new Request("http://localhost/v2/lastfm"))
+  it("redirects /api/v2/lastfm to /v2/lastfm", async () => {
+    const res = await app.handle(new Request("http://localhost/api/v2/lastfm"))
     expect(res.status).toBe(308)
-    expect(res.headers.get("location")).toBe("/api/v2/lastfm")
+    expect(res.headers.get("location")).toBe("/v2/lastfm")
   })
 
-  it("redirects /v2/lastfm/now-playing to /api/v2/lastfm/now-playing", async () => {
-    const res = await app.handle(new Request("http://localhost/v2/lastfm/now-playing"))
+  it("redirects /api/v2/lastfm/now-playing to /v2/lastfm/now-playing", async () => {
+    const res = await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing?user=testuser&nocache=true"))
     expect(res.status).toBe(308)
-    expect(res.headers.get("location")).toBe("/api/v2/lastfm/now-playing")
+    expect(res.headers.get("location")).toBe("/v2/lastfm/now-playing?user=testuser&nocache=true")
   })
 
   it("correctly fetches and parses now-playing when music is playing", async () => {
@@ -115,7 +115,7 @@ describe("Last.fm API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing?user=testuser"))
+      const res = await app.handle(new Request("http://localhost/v2/lastfm/now-playing?user=testuser"))
       expect(res.status).toBe(200)
       const json = await res.json()
       expect(json.success).toBe(true)
@@ -165,7 +165,7 @@ describe("Last.fm API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/lastfm/recent?user=cltq&limit=5"))
+      const res = await app.handle(new Request("http://localhost/v2/lastfm/recent?user=cltq&limit=5"))
       expect(res.status).toBe(200)
       const json = await res.json()
       expect(json.success).toBe(true)
@@ -212,7 +212,7 @@ describe("Last.fm API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/lastfm/profile?user=cltq"))
+      const res = await app.handle(new Request("http://localhost/v2/lastfm/profile?user=cltq"))
       expect(res.status).toBe(200)
       const json = await res.json()
       expect(json.success).toBe(true)
@@ -238,7 +238,7 @@ describe("Last.fm API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing?user=nonexistentuser"))
+      const res = await app.handle(new Request("http://localhost/v2/lastfm/now-playing?user=nonexistentuser"))
       expect(res.status).toBe(404)
       const json = await res.json()
       expect(json.success).toBe(false)
@@ -264,7 +264,7 @@ describe("Last.fm API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/lastfm/raw?method=artist.getinfo&artist=Cher"))
+      const res = await app.handle(new Request("http://localhost/v2/lastfm/raw?method=artist.getinfo&artist=Cher"))
       expect(res.status).toBe(200)
       const json = await res.json()
       expect(json.success).toBe(true)
@@ -341,20 +341,20 @@ describe("Last.fm API Integration", () => {
     }) as any
 
     try {
-      const resTracks = await app.handle(new Request("http://localhost/api/v2/lastfm/top-tracks?user=cltq&period=1month"))
+      const resTracks = await app.handle(new Request("http://localhost/v2/lastfm/top-tracks?user=cltq&period=1month"))
       expect(resTracks.status).toBe(200)
       const jsonTracks = await resTracks.json()
       expect(jsonTracks.data.tracks[0].name).toBe("Creep")
       expect(jsonTracks.data.tracks[0].artist).toBe("Radiohead")
       expect(jsonTracks.data.tracks[0].playcount).toBe(50)
 
-      const resArtists = await app.handle(new Request("http://localhost/api/v2/lastfm/top-artists?user=cltq"))
+      const resArtists = await app.handle(new Request("http://localhost/v2/lastfm/top-artists?user=cltq"))
       expect(resArtists.status).toBe(200)
       const jsonArtists = await resArtists.json()
       expect(jsonArtists.data.artists[0].name).toBe("Radiohead")
       expect(jsonArtists.data.artists[0].playcount).toBe(500)
 
-      const resAlbums = await app.handle(new Request("http://localhost/api/v2/lastfm/top-albums?user=cltq"))
+      const resAlbums = await app.handle(new Request("http://localhost/v2/lastfm/top-albums?user=cltq"))
       expect(resAlbums.status).toBe(200)
       const jsonAlbums = await resAlbums.json()
       expect(jsonAlbums.data.albums[0].name).toBe("OK Computer")
@@ -388,7 +388,7 @@ describe("Last.fm API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/lastfm/recent?user=singleuser"))
+      const res = await app.handle(new Request("http://localhost/v2/lastfm/recent?user=singleuser"))
       expect(res.status).toBe(200)
       const json = await res.json()
       expect(json.data.tracks.length).toBe(1)
@@ -418,7 +418,7 @@ describe("Last.fm API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing"))
+      const res = await app.handle(new Request("http://localhost/v2/lastfm/now-playing"))
       expect(res.status).toBe(200)
       expect(capturedUrl).toContain("user=envuser")
     } finally {
@@ -444,15 +444,15 @@ describe("Last.fm API Integration", () => {
 
     try {
       // First call -> hits fetch
-      await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing"))
+      await app.handle(new Request("http://localhost/v2/lastfm/now-playing"))
       expect(callCount).toBe(1)
 
       // Second call -> should hit in-memory cache
-      await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing"))
+      await app.handle(new Request("http://localhost/v2/lastfm/now-playing"))
       expect(callCount).toBe(1)
 
       // Third call with nocache=true -> should bypass cache
-      await app.handle(new Request("http://localhost/api/v2/lastfm/now-playing?nocache=true"))
+      await app.handle(new Request("http://localhost/v2/lastfm/now-playing?nocache=true"))
       expect(callCount).toBe(2)
     } finally {
       globalThis.fetch = origFetch

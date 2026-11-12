@@ -272,7 +272,7 @@ export function docsPage(initialView: "docs" | "playground" = "docs"): Response 
         </div>
         <div class="meta-grid">
           <div class="meta"><span>Format</span><strong>JSON</strong></div>
-          <div class="meta"><span>Protocol</span><strong>REST + SSE</strong></div>
+          <div class="meta"><span>Protocol</span><strong>REST + SSE + WebSocket</strong></div>
         </div>
       </aside>
     </section>

@@ -6,7 +6,7 @@ import { time } from "./routes/time"
 import { socialsRoute } from "./routes/socials"
 import { promptpay } from "./routes/promptpay"
 import { lastfmRoute, lastfmRedirects } from "./routes/v2/lastfm"
-import { spotifyRoute, spotifyRedirects } from "./routes/v2/spotify"
+import { spotifyRoute, spotifyRedirects, createSpotifyWebSocketRoute } from "./routes/v2/spotify"
 import { docsPage } from "./docs"
 import { materialExpressiveMonochrome } from "./docs/theme"
 
@@ -67,6 +67,7 @@ const app = new Elysia()
         time: "/time",
         socials: "/socials/:name",
         discord: {
+          ws: "/ws/discord",
           user1: "/v2/discord/user/1",
           user2: "/v2/discord/user/2",
           bot: "/v2/bot/:alias",
@@ -74,20 +75,21 @@ const app = new Elysia()
           "legacy-nd": "/v2/nd/discord",
         },
         lastfm: {
-          root: "/api/v2/lastfm",
-          nowPlaying: "/api/v2/lastfm/now-playing",
-          recent: "/api/v2/lastfm/recent",
-          topTracks: "/api/v2/lastfm/top-tracks",
-          topArtists: "/api/v2/lastfm/top-artists",
-          topAlbums: "/api/v2/lastfm/top-albums",
-          profile: "/api/v2/lastfm/profile",
+          root: "/v2/lastfm",
+          nowPlaying: "/v2/lastfm/now-playing",
+          recent: "/v2/lastfm/recent",
+          topTracks: "/v2/lastfm/top-tracks",
+          topArtists: "/v2/lastfm/top-artists",
+          topAlbums: "/v2/lastfm/top-albums",
+          profile: "/v2/lastfm/profile",
         },
         spotify: {
-          root: "/api/v2/spotify",
-          nowPlaying: "/api/v2/spotify/now-playing",
-          recent: "/api/v2/spotify/recent",
-          login: "/api/v2/spotify/login",
-          callback: "/api/v2/spotify/callback",
+          root: "/v2/spotify",
+          nowPlaying: "/v2/spotify/now-playing",
+          ws: "/ws/spotify",
+          recent: "/v2/spotify/recent",
+          login: "/v2/spotify/login",
+          callback: "/v2/spotify/callback",
         },
         docs: "/docs",
         playground: "/playground",
@@ -108,6 +110,7 @@ const app = new Elysia()
   .use(lastfmRoute)
   .use(lastfmRedirects)
   .use(spotifyRoute)
+  .use(createSpotifyWebSocketRoute())
   .use(spotifyRedirects)
 
 app.get("/openapi.yaml", async () => {

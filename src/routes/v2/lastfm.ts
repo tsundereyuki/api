@@ -53,7 +53,7 @@ function normalizePeriod(period?: string): LastfmPeriod {
   return "7day"
 }
 
-export const lastfmRoute = new Elysia({ prefix: "/api/v2/lastfm" })
+export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
   .get(
     "",
     async ({ query, set }) => {
@@ -65,13 +65,13 @@ export const lastfmRoute = new Elysia({ prefix: "/api/v2/lastfm" })
           user: null,
           usage: "Provide ?user=<username> to query Last.fm, or set LASTFM_USERNAME in .env",
           endpoints: {
-            nowPlaying: "/api/v2/lastfm/now-playing",
-            recentTracks: "/api/v2/lastfm/recent",
-            topTracks: "/api/v2/lastfm/top-tracks",
-            topArtists: "/api/v2/lastfm/top-artists",
-            topAlbums: "/api/v2/lastfm/top-albums",
-            profile: "/api/v2/lastfm/profile",
-            raw: "/api/v2/lastfm/raw",
+            nowPlaying: "/v2/lastfm/now-playing",
+            recentTracks: "/v2/lastfm/recent",
+            topTracks: "/v2/lastfm/top-tracks",
+            topArtists: "/v2/lastfm/top-artists",
+            topAlbums: "/v2/lastfm/top-albums",
+            profile: "/v2/lastfm/profile",
+            raw: "/v2/lastfm/raw",
           },
         }
       }
@@ -181,7 +181,7 @@ export const lastfmRoute = new Elysia({ prefix: "/api/v2/lastfm" })
       }
     },
     {
-      ...detail("Get Recent Tracks (Alias)", "Alias for /api/v2/lastfm/recent"),
+      ...detail("Get Recent Tracks (Alias)", "Alias for /v2/lastfm/recent"),
       query: t.Object({
         user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
         limit: t.Optional(t.String({ description: "Number of tracks to return (1-50, default 10)" })),
@@ -362,7 +362,7 @@ export const lastfmRoute = new Elysia({ prefix: "/api/v2/lastfm" })
       }
     },
     {
-      ...detail("Get Last.fm Profile (Alias)", "Alias for /api/v2/lastfm/profile"),
+      ...detail("Get Last.fm Profile (Alias)", "Alias for /v2/lastfm/profile"),
       query: t.Object({
         user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
@@ -466,5 +466,5 @@ export const lastfmRoute = new Elysia({ prefix: "/api/v2/lastfm" })
   )
 
 export const lastfmRedirects = new Elysia()
-  .get("/v2/lastfm", ({ redirect }) => redirect("/api/v2/lastfm", 308))
-  .get("/v2/lastfm/*", ({ params, redirect }) => redirect(`/api/v2/lastfm/${params["*"]}`, 308))
+  .get("/api/v2/lastfm", ({ request, redirect }) => redirect(`/v2/lastfm${new URL(request.url).search}`, 308))
+  .get("/api/v2/lastfm/*", ({ params, request, redirect }) => redirect(`/v2/lastfm/${params["*"]}${new URL(request.url).search}`, 308))

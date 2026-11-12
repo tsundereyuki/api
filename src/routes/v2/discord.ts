@@ -1,4 +1,5 @@
-import { Elysia, redirect } from "elysia"
+import { Elysia, redirect, t } from "elysia"
+import type { ElysiaWS } from "elysia/ws"
 import type { Redis } from "ioredis"
 import type { RedisService } from "../../redis/service"
 import { PRESENCE_CHANNEL } from "../../redis/service"
@@ -239,18 +240,26 @@ function createRedirects(firstBotAlias?: string) {
 
 export function createDiscordRoutes(redis: RedisService, subscriber: Redis, targets: DiscordTargets) {
   const clients = new Map<string, SSEClient>()
+  const sockets = new Map<string, { userId: string; socket: ElysiaWS; updated: boolean }>()
+  const botIdByAlias = new Map(targets.bots.map((bot) => [bot.alias, bot.id]))
+  const resolveTarget = (target = "user1") => {
+    if (target === "user1") return targets.user1
+    if (target === "user2") return targets.user2
+    return botIdByAlias.get(target)
+  }
 
   subscriber.subscribe(PRESENCE_CHANNEL, (err) => {
-    if (err) console.error("[SSE] Redis subscribe error:", err)
-    else console.log(`[SSE] Subscribed to ${PRESENCE_CHANNEL}`)
+    if (err) console.error("[Discord streams] Redis subscribe error:", err)
+    else console.log(`[Discord streams] Subscribed to ${PRESENCE_CHANNEL}`)
   })
 
-  subscriber.on("message", (channel, message) => {
+  const onMessage = (channel: string, message: string) => {
     if (channel !== PRESENCE_CHANNEL) return
 
     let payload: DiscordUserPayload
     try {
       payload = JSON.parse(message)
+      if (!payload || typeof payload.id !== "string") return
     } catch {
       return
     }
@@ -267,11 +276,65 @@ export function createDiscordRoutes(redis: RedisService, subscriber: Redis, targ
         clients.delete(id)
       }
     }
-  })
-
-  const botIdByAlias = new Map(targets.bots.map((bot) => [bot.alias, bot.id]))
+    for (const [id, client] of sockets) {
+      if (client.userId !== payload.id) continue
+      client.updated = true
+      try {
+        client.socket.send({ success: true, data: payload })
+      } catch {
+        sockets.delete(id)
+      }
+    }
+  }
+  subscriber.on("message", onMessage)
 
   const app = new Elysia()
+    .ws("/ws/discord", {
+      query: t.Object({ target: t.Optional(t.String({ description: "user1 (default), user2, or a configured bot alias" })) }),
+      beforeHandle({ query, set }) {
+        if (!resolveTarget(query.target)) {
+          set.status = 404
+          return { success: false, error: "Unknown or unconfigured tracked target" }
+        }
+      },
+      async open(socket) {
+        const client = { userId: resolveTarget(socket.data.query.target)!, socket, updated: false }
+        sockets.set(socket.id, client)
+        try {
+          const user = await redis.getUser(client.userId)
+          // A live event may have arrived while the cached snapshot was loading.
+          if (sockets.get(socket.id) !== client || client.updated) return
+          socket.send(user
+            ? { success: true, data: user }
+            : { success: false, error: "No cached data for tracked target" })
+        } catch {
+          if (sockets.get(socket.id) === client && !client.updated) {
+            socket.send({ success: false, error: "Unable to load Discord status" })
+          }
+        }
+      },
+      close(socket) { sockets.delete(socket.id) },
+      maxPayloadLength: 1024,
+      backpressureLimit: 64 * 1024,
+      closeOnBackpressureLimit: true,
+      ...detail(
+        "Discord profile and status (WebSocket)",
+        "Sends { success: true, data } with the full cached Discord profile and presence on connection, " +
+        "then pushes updates from Redis as profile or presence changes. Select ?target=user1 (default), user2, or a configured bot alias. " +
+        "Includes online status, custom status, activities, Spotify activity, and device presence. No client messages are required.",
+      ),
+    })
+    .onStop(async () => {
+      subscriber.off("message", onMessage)
+      await subscriber.unsubscribe(PRESENCE_CHANNEL)
+      for (const client of clients.values()) {
+        clearInterval(client.heartbeat)
+        try { client.controller.close() } catch { /* already closed */ }
+      }
+      clients.clear()
+      for (const client of sockets.values()) client.socket.close(1001, "Server shutting down")
+      sockets.clear()
+    })
   if (targets.user1) {
     app.use(createTargetPlugin({
       redis,

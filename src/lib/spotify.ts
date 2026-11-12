@@ -27,7 +27,7 @@ export class SpotifyConfigError extends Error {
 }
 
 export class SpotifyAuthError extends Error {
-  constructor(message = "Spotify is not authorized. Visit /api/v2/spotify/login to connect your account or set SPOTIFY_REFRESH_TOKEN in .env") {
+  constructor(message = "Spotify is not authorized. Visit /v2/spotify/login to connect your account or set SPOTIFY_REFRESH_TOKEN in .env") {
     super(message)
     this.name = "SpotifyAuthError"
   }
@@ -93,9 +93,9 @@ export function resolveRedirectUri(request?: Request): string {
   if (envUri) return envUri
   if (request) {
     const url = new URL(request.url)
-    return `${url.origin}/api/v2/spotify/callback`
+    return `${url.origin}/v2/spotify/callback`
   }
-  return "http://localhost:6770/api/v2/spotify/callback"
+  return "http://localhost:6770/v2/spotify/callback"
 }
 
 export async function getStoredRefreshToken(): Promise<string | null> {

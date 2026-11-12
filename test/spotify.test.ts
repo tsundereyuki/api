@@ -20,16 +20,17 @@ describe("Spotify API Integration", () => {
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.endpoints.spotify).toBeDefined()
-    expect(json.endpoints.spotify.root).toBe("/api/v2/spotify")
-    expect(json.endpoints.spotify.nowPlaying).toBe("/api/v2/spotify/now-playing")
-    expect(json.endpoints.spotify.login).toBe("/api/v2/spotify/login")
+    expect(json.endpoints.spotify.root).toBe("/v2/spotify")
+    expect(json.endpoints.spotify.nowPlaying).toBe("/v2/spotify/now-playing")
+    expect(json.endpoints.spotify.ws).toBe("/ws/spotify")
+    expect(json.endpoints.spotify.login).toBe("/v2/spotify/login")
   })
 
   it("returns 503 if SPOTIFY_CLIENT_ID is missing", async () => {
     delete process.env.SPOTIFY_CLIENT_ID
     delete process.env.SPOTIFY_CLIENT_SECRET
 
-    const res = await app.handle(new Request("http://localhost/api/v2/spotify"))
+    const res = await app.handle(new Request("http://localhost/v2/spotify"))
     expect(res.status).toBe(503)
     const json = await res.json()
     expect(json.success).toBe(false)
@@ -41,12 +42,12 @@ describe("Spotify API Integration", () => {
     process.env.SPOTIFY_CLIENT_SECRET = "mock_client_secret"
     delete process.env.SPOTIFY_REFRESH_TOKEN
 
-    const res = await app.handle(new Request("http://localhost/api/v2/spotify"))
+    const res = await app.handle(new Request("http://localhost/v2/spotify"))
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.success).toBe(true)
     expect(json.authorized).toBe(false)
-    expect(json.loginUrl).toBe("/api/v2/spotify/login")
+    expect(json.loginUrl).toBe("/v2/spotify/login")
   })
 
   it("returns 401 if now-playing is requested without authorization", async () => {
@@ -54,45 +55,45 @@ describe("Spotify API Integration", () => {
     process.env.SPOTIFY_CLIENT_SECRET = "mock_client_secret"
     delete process.env.SPOTIFY_REFRESH_TOKEN
 
-    const res = await app.handle(new Request("http://localhost/api/v2/spotify/now-playing"))
+    const res = await app.handle(new Request("http://localhost/v2/spotify/now-playing"))
     expect(res.status).toBe(401)
     const json = await res.json()
     expect(json.success).toBe(false)
     expect(json.error).toContain("Spotify is not authorized")
-    expect(json.loginUrl).toBe("/api/v2/spotify/login")
+    expect(json.loginUrl).toBe("/v2/spotify/login")
   })
 
-  it("redirects /v2/spotify to /api/v2/spotify", async () => {
-    const res = await app.handle(new Request("http://localhost/v2/spotify"))
+  it("redirects /api/v2/spotify to /v2/spotify", async () => {
+    const res = await app.handle(new Request("http://localhost/api/v2/spotify"))
     expect(res.status).toBe(308)
-    expect(res.headers.get("location")).toBe("/api/v2/spotify")
+    expect(res.headers.get("location")).toBe("/v2/spotify")
   })
 
-  it("redirects /v2/spotify/now-playing to /api/v2/spotify/now-playing", async () => {
-    const res = await app.handle(new Request("http://localhost/v2/spotify/now-playing"))
+  it("redirects /api/v2/spotify/now-playing to /v2/spotify/now-playing", async () => {
+    const res = await app.handle(new Request("http://localhost/api/v2/spotify/now-playing?nocache=true"))
     expect(res.status).toBe(308)
-    expect(res.headers.get("location")).toBe("/api/v2/spotify/now-playing")
+    expect(res.headers.get("location")).toBe("/v2/spotify/now-playing?nocache=true")
   })
 
-  it("redirects to Spotify authorization page on /api/v2/spotify/login", async () => {
+  it("redirects to Spotify authorization page on /v2/spotify/login", async () => {
     process.env.SPOTIFY_CLIENT_ID = "mock_client_id"
     process.env.SPOTIFY_CLIENT_SECRET = "mock_client_secret"
-    process.env.SPOTIFY_REDIRECT_URI = "http://localhost:6770/api/v2/spotify/callback"
+    process.env.SPOTIFY_REDIRECT_URI = "http://localhost:6770/v2/spotify/callback"
 
-    const res = await app.handle(new Request("http://localhost/api/v2/spotify/login"))
+    const res = await app.handle(new Request("http://localhost/v2/spotify/login"))
     expect(res.status).toBe(302)
     const location = res.headers.get("location")
     expect(location).toBeDefined()
     expect(location).toContain("https://accounts.spotify.com/authorize")
     expect(location).toContain("client_id=mock_client_id")
-    expect(location).toContain("redirect_uri=http%3A%2F%2Flocalhost%3A6770%2Fapi%2Fv2%2Fspotify%2Fcallback")
+    expect(location).toContain("redirect_uri=http%3A%2F%2Flocalhost%3A6770%2Fv2%2Fspotify%2Fcallback")
     expect(location).toContain("user-read-currently-playing")
   })
 
   it("handles OAuth callback and exchanges code for tokens", async () => {
     process.env.SPOTIFY_CLIENT_ID = "mock_client_id"
     process.env.SPOTIFY_CLIENT_SECRET = "mock_client_secret"
-    process.env.SPOTIFY_REDIRECT_URI = "http://localhost:6770/api/v2/spotify/callback"
+    process.env.SPOTIFY_REDIRECT_URI = "http://localhost:6770/v2/spotify/callback"
 
     const origFetch = globalThis.fetch
     globalThis.fetch = (async (url: string | URL | Request) => {
@@ -110,7 +111,7 @@ describe("Spotify API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/spotify/callback?code=mock_auth_code"))
+      const res = await app.handle(new Request("http://localhost/v2/spotify/callback?code=mock_auth_code"))
       expect(res.status).toBe(200)
       const json = await res.json()
       expect(json.success).toBe(true)
@@ -179,7 +180,7 @@ describe("Spotify API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/spotify/now-playing"))
+      const res = await app.handle(new Request("http://localhost/v2/spotify/now-playing"))
       expect(res.status).toBe(200)
       const json = await res.json()
       expect(json.success).toBe(true)
@@ -248,7 +249,7 @@ describe("Spotify API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/spotify/now-playing"))
+      const res = await app.handle(new Request("http://localhost/v2/spotify/now-playing"))
       expect(res.status).toBe(200)
       const json = await res.json()
       expect(json.success).toBe(true)
@@ -303,7 +304,7 @@ describe("Spotify API Integration", () => {
     }) as any
 
     try {
-      const res = await app.handle(new Request("http://localhost/api/v2/spotify/now-playing?nocache=true"))
+      const res = await app.handle(new Request("http://localhost/v2/spotify/now-playing?nocache=true"))
       expect(res.status).toBe(200)
       expect(refreshCalled).toBeGreaterThanOrEqual(2)
       expect(playerCalled).toBe(2)
