@@ -54,7 +54,7 @@ const app = new Elysia()
       exclude: ["/docs", "/playground", "/_spec", "/_spec/json", "/openapi.json", "/openapi.yaml"],
     }),
   )
-  .get("/docs", () => docsPage("docs"))
+  .get("/docs", ({ redirect }) => redirect("https://yuki.in.th/docs/apiref", 302))
   .get("/playground", () => docsPage("playground"))
   .get(
     "/",
