@@ -51,7 +51,7 @@ const app = new Elysia()
           { name: "Utilities", description: "Health, time, social links, and PromptPay helpers." },
         ],
       },
-      exclude: ["/docs", "/playground", "/_spec", "/_spec/json", "/openapi.yaml"],
+      exclude: ["/docs", "/playground", "/_spec", "/_spec/json", "/openapi.json", "/openapi.yaml"],
     }),
   )
   .get("/docs", () => docsPage("docs"))
@@ -93,6 +93,10 @@ const app = new Elysia()
         },
         docs: "/docs",
         playground: "/playground",
+        openapi: {
+          json: "/openapi.json",
+          yaml: "/openapi.yaml",
+        },
       },
     }),
     {
@@ -113,12 +117,23 @@ const app = new Elysia()
   .use(createSpotifyWebSocketRoute())
   .use(spotifyRedirects)
 
-app.get("/openapi.yaml", async () => {
+const loadSpec = async (): Promise<unknown> => {
   const res = await app.fetch(new Request("http://localhost/_spec/json"))
-  const spec = await res.json()
-  return new Response(YAML.dump(spec), {
-    headers: { "content-type": "text/yaml; charset=utf-8" },
-  })
-})
+  return res.json()
+}
+
+const specHeaders = { "access-control-allow-origin": "*", "cache-control": "public, max-age=300" }
+
+app
+  .get("/openapi.json", async () =>
+    new Response(JSON.stringify(await loadSpec(), null, 2), {
+      headers: { ...specHeaders, "content-type": "application/json; charset=utf-8" },
+    }),
+  )
+  .get("/openapi.yaml", async () =>
+    new Response(YAML.dump(await loadSpec(), { noRefs: true }), {
+      headers: { ...specHeaders, "content-type": "application/yaml; charset=utf-8" },
+    }),
+  )
 
 export default app
