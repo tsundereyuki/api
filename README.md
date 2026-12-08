@@ -1,6 +1,6 @@
 # Personal API
 
-Install dependencies with `bun install`, configure `.env` using `.env.example`, then run `bun run dev` (or `bun start`). API documentation is available at `/docs`.
+Install dependencies with `bun install`, configure `.env` using `.env.example`, then run `bun run dev` (or `bun start`). API documentation is available at `/docs`, and the raw OpenAPI spec at `/openapi.json` or `/openapi.yaml`.
 
 REST endpoints use `/v2`, including `/v2/spotify` and `/v2/lastfm`. Older `/api/v2/spotify` and `/api/v2/lastfm` HTTP URLs redirect to `/v2`, preserving query parameters. WebSocket endpoints use `/ws/{service}`.
 
