@@ -2,6 +2,7 @@ import {
   LYRICS_PROVIDER_ORDER,
   LyricsProviderSkip,
   type LyricsAttempt,
+  type LyricsLine,
   type LyricsProvider,
   type LyricsProviderName,
   type LyricsQuery,
@@ -12,7 +13,7 @@ import { lrclibProvider } from "./lrclib"
 import { lrcRedProvider } from "./lrcred"
 import { musixmatchProvider } from "./musixmatch"
 import { spicyLyricsProvider } from "./spicylyrics"
-import { detectScript, normalizeText } from "./utils"
+import { detectScript, formatLrcTimestamp, normalizeText } from "./utils"
 
 export const lyricsProviders: Record<LyricsProviderName, LyricsProvider> = {
   lrclib: lrclibProvider,
@@ -20,6 +21,17 @@ export const lyricsProviders: Record<LyricsProviderName, LyricsProvider> = {
   spicylyrics: spicyLyricsProvider,
   musixmatch: musixmatchProvider,
   custom: customProvider,
+}
+
+/** Adds the LRC time tag ("[mm:ss.xx]") to each line, placed before the text. */
+export function withTimestamps(lines: LyricsLine[]): LyricsLine[] {
+  return lines.map(({ startTime, endTime, text, ...rest }) => ({
+    startTime,
+    endTime,
+    timestamp: startTime === null ? null : `[${formatLrcTimestamp(startTime)}]`,
+    text,
+    ...rest,
+  }))
 }
 
 export interface LyricsSearchOutcome {
@@ -76,7 +88,7 @@ export async function searchLyrics(
     try {
       const found = await lyricsProviders[name](query)
       if (found) {
-        result = { ...found, script: detectScript(found.plain || found.track.title) }
+        result = { ...found, lines: withTimestamps(found.lines), script: detectScript(found.plain || found.track.title) }
         attempts.push({ provider: name, status: "found" })
         break
       }
