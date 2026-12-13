@@ -241,12 +241,15 @@ describe("GET /v3/lyrics", () => {
     expect(json.data.synced).toBe(true)
     expect(json.data.script).toBe("japanese")
     expect(json.data.lines[0]).toEqual({ startTime: 800, endTime: null, text: "沈むように溶けてゆくように" })
-    expect(json.attempts).toEqual([{ provider: "lrclib", status: "found" }])
+    expect(json.attempts.map((a: any) => [a.provider, a.status])).toEqual([
+      ["custom", "skipped"],
+      ["lrclib", "found"],
+    ])
     expect(urls[0]).toContain("/get?")
     expect(urls[0]).toContain(encodeURIComponent("夜に駆ける"))
   })
 
-  it("falls through providers in order to a custom YAML file matched by alias", async () => {
+  it("searches custom files first, then falls through the online providers in order", async () => {
     writeFileSync(
       join(dir, "song.yaml"),
       [
@@ -289,12 +292,18 @@ describe("GET /v3/lyrics", () => {
       { startTime: 15000, endTime: null, text: "他們說" },
     ])
     expect(json.data.lrc).toBe("[00:12.50]然後呢\n[00:15.00]他們說")
-    expect(json.attempts.map((a: any) => [a.provider, a.status])).toEqual([
+    // A custom file answers before any online provider is asked.
+    expect(json.attempts).toEqual([{ provider: "custom", status: "found" }])
+    expect(seen).toEqual([])
+
+    const miss = await get(`/v3/lyrics?songName=${encodeURIComponent("沒有這首歌")}&artist=Mayday`)
+    expect(miss.status).toBe(404)
+    expect((await miss.json()).attempts.map((a: any) => [a.provider, a.status])).toEqual([
+      ["custom", "not_found"],
       ["lrclib", "not_found"],
       ["lrcred", "not_found"],
       ["spicylyrics", "skipped"],
       ["musixmatch", "error"],
-      ["custom", "found"],
     ])
 
     const thai = await (await get(`/v3/lyrics?songName=${encodeURIComponent("ทางของฝุ่น")}&provider=custom`)).json()
