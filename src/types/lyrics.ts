@@ -1,0 +1,94 @@
+export type LyricsProviderName = "lrclib" | "lrcred" | "spicylyrics" | "musixmatch" | "custom"
+
+export const LYRICS_PROVIDER_ORDER: LyricsProviderName[] = ["lrclib", "lrcred", "spicylyrics", "musixmatch", "custom"]
+
+export type LyricsSyncType = "syllable" | "line" | "static"
+
+export type LyricsScript = "thai" | "japanese" | "korean" | "chinese" | "latin" | "cyrillic" | "other"
+
+export interface LyricsQuery {
+  songName: string
+  artist?: string
+  album?: string
+  /** Track length in seconds. */
+  duration?: number
+  spotifyId?: string
+}
+
+export interface LyricsSyllable {
+  text: string
+  startTime: number
+  endTime: number
+  isPartOfWord: boolean
+}
+
+export interface LyricsLine {
+  /** Milliseconds. null for unsynced (static) lyrics. */
+  startTime: number | null
+  endTime: number | null
+  text: string
+  syllables?: LyricsSyllable[]
+  /** Background vocals (SpicyLyrics syllable lyrics). */
+  background?: LyricsSyllable[]
+  /** Line belongs to a second vocalist shown on the opposite side. */
+  oppositeAligned?: boolean
+}
+
+export interface LyricsContributor {
+  username: string
+  url: string | null
+}
+
+/** Credit to show with the lyrics. Spicy Lyrics and lrc.red make this a condition of use. */
+export interface LyricsAttribution {
+  /** Who supplied the lyrics, e.g. "LRCLIB", "Spicy Lyrics", "Apple Music". */
+  provider: string
+  url: string | null
+  /** Spicy Lyrics community syncs only. */
+  uploader?: LyricsContributor
+  maker?: LyricsContributor
+}
+
+export interface LyricsTrackInfo {
+  title: string
+  artist: string | null
+  album: string | null
+  /** Seconds. */
+  duration: number | null
+  spotifyId?: string | null
+  isrc?: string | null
+  language?: string | null
+}
+
+export interface LyricsResult {
+  provider: LyricsProviderName
+  track: LyricsTrackInfo
+  type: LyricsSyncType
+  synced: boolean
+  instrumental: boolean
+  lines: LyricsLine[]
+  /** LRC text when the lyrics are time-synced. */
+  lrc: string | null
+  plain: string
+  script: LyricsScript
+  source?: string | null
+  attribution: LyricsAttribution
+}
+
+export type LyricsAttemptStatus = "found" | "not_found" | "skipped" | "error"
+
+export interface LyricsAttempt {
+  provider: LyricsProviderName
+  status: LyricsAttemptStatus
+  message?: string
+}
+
+/** A provider returns null when it has no lyrics for the query. */
+export type LyricsProvider = (query: LyricsQuery) => Promise<Omit<LyricsResult, "script"> | null>
+
+export class LyricsProviderSkip extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "LyricsProviderSkip"
+  }
+}

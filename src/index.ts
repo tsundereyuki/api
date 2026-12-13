@@ -7,6 +7,7 @@ import { socialsRoute } from "./routes/socials"
 import { promptpay } from "./routes/promptpay"
 import { lastfmRoute, lastfmRedirects } from "./routes/v2/lastfm"
 import { spotifyRoute, spotifyRedirects, createSpotifyWebSocketRoute } from "./routes/v2/spotify"
+import { lyricsRoute } from "./routes/v3/lyrics"
 import { docsPage } from "./docs"
 import { materialExpressiveMonochrome } from "./docs/theme"
 
@@ -48,6 +49,7 @@ const app = new Elysia()
           { name: "Discord", description: "Profiles, presence snapshots, and real-time activity streams." },
           { name: "Last.fm", description: "Now playing, listening history, charts, and profile data." },
           { name: "Spotify", description: "Playback state, listening history, and OAuth utilities." },
+          { name: "Lyrics", description: "Synced and plain lyrics search across LRCLIB, lrc.red, Spicy Lyrics, Musixmatch, and custom files." },
           { name: "Utilities", description: "Health, time, social links, and PromptPay helpers." },
         ],
       },
@@ -91,6 +93,7 @@ const app = new Elysia()
           login: "/v2/spotify/login",
           callback: "/v2/spotify/callback",
         },
+        lyrics: "/v3/lyrics?songName=:song&artist=:artist",
         docs: "/docs",
         playground: "/playground",
         openapi: {
@@ -116,6 +119,7 @@ const app = new Elysia()
   .use(spotifyRoute)
   .use(createSpotifyWebSocketRoute())
   .use(spotifyRedirects)
+  .use(lyricsRoute)
 
 const loadSpec = async (): Promise<unknown> => {
   const res = await app.fetch(new Request("http://localhost/_spec/json"))
