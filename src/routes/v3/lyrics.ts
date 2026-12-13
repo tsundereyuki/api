@@ -164,7 +164,7 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       description:
         "Without `songName`, gets lyrics for the track playing on the owner's Spotify account (or the last played one); turn this off with `autoget=false`. " +
         "The response then includes `nowPlaying` with playback progress and `currentLine`, the index of the line being sung. " +
-        "Finds lyrics for a song, trying providers in order: LRCLIB, lrc.red, Spicy Lyrics, Musixmatch, then custom .lrc/Lyricsfile .yaml files. " +
+        "Finds lyrics for a song, trying providers in order: custom .lrc/Lyricsfile .yaml files, then LRCLIB, lrc.red, Spicy Lyrics, and Musixmatch. " +
         "Song and artist names may be in any language or script (Thai, English, Japanese, Korean, Traditional and Simplified Chinese, and others); " +
         "pass them URL-encoded. Returns time-synced lines (with syllable timing from Spicy Lyrics when available), LRC text, and plain text. " +
         "Times are in milliseconds. Show `data.attribution` with the lyrics: Spicy Lyrics and lrc.red require credit.",
@@ -184,7 +184,7 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       spotifyId: t.Optional(t.String({ description: "Spotify track ID, ISRC or Apple Music ID for Spicy Lyrics; skips its track search." })),
       provider: t.Optional(
         t.String({
-          description: "Comma-separated providers to try, in order (lrclib, lrcred, spicylyrics, musixmatch, custom). Default: all.",
+          description: "Comma-separated providers to try, in order (custom, lrclib, lrcred, spicylyrics, musixmatch). Default: all.",
         }),
       ),
       nocache: t.Optional(t.String({ description: "Set to 'true' to bypass the cache" })),
