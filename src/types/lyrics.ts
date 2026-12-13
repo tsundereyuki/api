@@ -26,6 +26,8 @@ export interface LyricsLine {
   /** Milliseconds. null for unsynced (static) lyrics. */
   startTime: number | null
   endTime: number | null
+  /** The line's LRC time tag, e.g. "[00:02.10]". null for unsynced (static) lyrics. */
+  timestamp?: string | null
   text: string
   syllables?: LyricsSyllable[]
   /** Background vocals (SpicyLyrics syllable lyrics). */

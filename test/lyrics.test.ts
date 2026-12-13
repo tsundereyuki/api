@@ -240,7 +240,7 @@ describe("GET /v3/lyrics", () => {
     expect(json.data.provider).toBe("lrclib")
     expect(json.data.synced).toBe(true)
     expect(json.data.script).toBe("japanese")
-    expect(json.data.lines[0]).toEqual({ startTime: 800, endTime: null, text: "沈むように溶けてゆくように" })
+    expect(json.data.lines[0]).toEqual({ startTime: 800, endTime: null, timestamp: "[00:00.80]", text: "沈むように溶けてゆくように" })
     expect(json.attempts.map((a: any) => [a.provider, a.status])).toEqual([
       ["custom", "skipped"],
       ["lrclib", "found"],
@@ -288,8 +288,8 @@ describe("GET /v3/lyrics", () => {
     expect(json.data.track).toMatchObject({ title: "後來的我們", duration: 333, language: "zh-Hant" })
     expect(json.data.attribution).toEqual({ provider: "Custom", url: null })
     expect(json.data.lines).toEqual([
-      { startTime: 12500, endTime: 15000, text: "然後呢" },
-      { startTime: 15000, endTime: null, text: "他們說" },
+      { startTime: 12500, endTime: 15000, timestamp: "[00:12.50]", text: "然後呢" },
+      { startTime: 15000, endTime: null, timestamp: "[00:15.00]", text: "他們說" },
     ])
     expect(json.data.lrc).toBe("[00:12.50]然後呢\n[00:15.00]他們說")
     // A custom file answers before any online provider is asked.
@@ -399,7 +399,7 @@ describe("GET /v3/lyrics", () => {
     const res = await get("/v3/lyrics?songName=Never%20Gonna%20Give%20You%20Up&artist=Rick%20Astley&duration=213.573&provider=spicylyrics")
     const json = await res.json()
     expect(json.data.provider).toBe("spicylyrics")
-    expect(json.data.lines[0]).toEqual({ startTime: 18500, endTime: 22100, text: "We're no strangers to love" })
+    expect(json.data.lines[0]).toEqual({ startTime: 18500, endTime: 22100, timestamp: "[00:18.50]", text: "We're no strangers to love" })
     expect(json.data.track).toMatchObject({ title: "Never Gonna Give You Up", artist: "Rick Astley", isrc: "GBARL9300135" })
     expect(json.data.attribution).toEqual({ provider: "Apple Music", url: null })
     expect(calls[0]!.url).toContain("/v1/tracks/search?title=Never+Gonna+Give+You+Up&limit=5&artist=Rick+Astley")
@@ -410,6 +410,16 @@ describe("GET /v3/lyrics", () => {
     tier = "version"
     const miss = await get("/v3/lyrics?songName=Never%20Gonna%20Give%20You%20Up&artist=Rick%20Astley&provider=spicylyrics&nocache=1")
     expect(miss.status).toBe(404)
+  })
+
+  it("returns each line's LRC timestamp", async () => {
+    writeFileSync(join(dir, "Artist - Timed.lrc"), "[00:02.10]first\n[01:05.5]second\n[61:00.00]long")
+    writeFileSync(join(dir, "Artist - Plain.lrc"), "no timestamps here")
+    const timed = await (await get("/v3/lyrics?songName=Timed&artist=Artist&provider=custom&autoget=false")).json()
+    expect(timed.data.lines.map((l: any) => l.timestamp)).toEqual(["[00:02.10]", "[01:05.50]", "[61:00.00]"])
+    expect(Object.keys(timed.data.lines[0])).toEqual(["startTime", "endTime", "timestamp", "text"])
+    const plain = await (await get("/v3/lyrics?songName=Plain&artist=Artist&provider=custom&autoget=false")).json()
+    expect(plain.data.lines[0].timestamp).toBeNull()
   })
 
   it("returns 404 with attempts when nothing matches", async () => {

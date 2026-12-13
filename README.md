@@ -92,6 +92,7 @@ The response looks like this. Times are in milliseconds:
       {
         "startTime": 789,
         "endTime": 5392,
+        "timestamp": "[00:00.79]",
         "text": "沈むように溶けてゆくように",
         "syllables": [{ "text": "沈", "startTime": 789, "endTime": 1254, "isPartOfWord": true }]
       }
@@ -108,6 +109,7 @@ The response looks like this. Times are in milliseconds:
 }
 ```
 
+- `timestamp` is the line's LRC time tag (`[mm:ss.xx]`), the same as in front of the line in an `.lrc` file. It is `null` for unsynced lyrics. With a custom `[offset:]`, it shows the adjusted time.
 - `type` is `syllable` (lines carry word or syllable timing in `syllables`, and `background` vocals from Spicy Lyrics), `line`, or `static` (unsynced, so `startTime` is `null`). `isPartOfWord: true` means the next syllable continues the same word with no space.
 - `attribution` is what to credit alongside the lyrics. **Show it wherever the lyrics appear**: Spicy Lyrics' terms require the provider name, plus links to `uploader` and `maker` for community syncs, and lrc.red asks for a link back.
 - `attempts` shows what each provider returned: `found`, `not_found`, `skipped` (not configured), or `error`. When nothing is found the status is 404, or 502 if every provider failed with an error.
