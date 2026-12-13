@@ -1,0 +1,415 @@
+import { describe, expect, it, beforeEach, afterEach } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import app from "../src/index"
+import { clearSpotifyCache, saveAccessToken } from "../src/lib/spotify"
+import { clearLyricsCache } from "../src/lib/lyrics"
+import { clearCustomLyricsIndex } from "../src/lib/lyrics/custom"
+import { clearMusixmatchToken } from "../src/lib/lyrics/musixmatch"
+import { parseLyricsfile } from "../src/lib/lyrics/lyricsfile"
+import { parseSpicyLyrics, spicyAttribution } from "../src/lib/lyrics/spicylyrics"
+import { detectScript, normalizeText, parseLrc, textMatches } from "../src/lib/lyrics/utils"
+
+const get = (path: string) => app.handle(new Request(`http://localhost${path}`))
+
+describe("Lyrics helpers", () => {
+  it("parses LRC with tags, multiple timestamps and offset", () => {
+    const parsed = parseLrc("[ti:เพลง]\n[ar:ศิลปิน]\n[offset:200]\n[00:01.50][00:10.00]สวัสดี\n[00:05.123]안녕하세요")
+    expect(parsed.tags.ti).toBe("เพลง")
+    expect(parsed.synced).toBe(true)
+    expect(parsed.lines.map((l) => l.text)).toEqual(["สวัสดี", "안녕하세요", "สวัสดี"])
+    expect(parsed.lines[0]).toEqual({ startTime: 1300, endTime: 4923, text: "สวัสดี" })
+    expect(parsed.lines[2]!.endTime).toBeNull()
+  })
+
+  it("normalizes text across scripts", () => {
+    expect(normalizeText("ＬＥＭＯＮ")).toBe("lemon")
+    expect(normalizeText("ทางของฝุ่น")).toBe("ทางของฝุ่น")
+    expect(textMatches("Lemon (feat. Someone)", "lemon")).toBe(true)
+    expect(textMatches("夜に駆ける", "夜に駆ける")).toBe(true)
+    expect(textMatches("Dynamite", "Butter")).toBe(false)
+  })
+
+  it("detects scripts", () => {
+    expect(detectScript("ทางของฝุ่น")).toBe("thai")
+    expect(detectScript("夢ならばどれほどよかったでしょう")).toBe("japanese")
+    expect(detectScript("사랑해요")).toBe("korean")
+    expect(detectScript("後來的我們")).toBe("chinese")
+    expect(detectScript("Hello world")).toBe("latin")
+  })
+
+  it("parses Spicy Lyrics syllable bodies (times in seconds) and attribution", () => {
+    const body = {
+      Type: "Syllable",
+      source: "spicy_lyrics",
+      UploadAttribution: { Uploader: { username: "up", url: "https://spicylyrics.org/uid/1" } },
+      Content: [
+        {
+          Type: "Vocal",
+          OppositeAligned: true,
+          Lead: {
+            StartTime: 1,
+            EndTime: 2.5,
+            Syllables: [
+              { Text: "Hel", StartTime: 1, EndTime: 1.4, IsPartOfWord: true },
+              { Text: "lo", StartTime: 1.4, EndTime: 1.8, IsPartOfWord: false },
+              { Text: "world", StartTime: 1.8, EndTime: 2.5, IsPartOfWord: false },
+            ],
+          },
+          Background: [{ Syllables: [{ Text: "ooh", StartTime: 2, EndTime: 2.4, IsPartOfWord: false }] }],
+        },
+      ],
+    }
+    const parsed = parseSpicyLyrics(body)!
+    expect(parsed.type).toBe("syllable")
+    expect(parsed.lines[0]).toMatchObject({ startTime: 1000, endTime: 2500, text: "Hello world", oppositeAligned: true })
+    expect(parsed.lines[0]!.syllables![1]).toEqual({ text: "lo", startTime: 1400, endTime: 1800, isPartOfWord: false })
+    expect(parsed.lines[0]!.background![0]!.text).toBe("ooh")
+    expect(spicyAttribution(body)).toEqual({
+      provider: "Spicy Lyrics",
+      url: "https://spicylyrics.org",
+      uploader: { username: "up", url: "https://spicylyrics.org/uid/1" },
+    })
+    expect(spicyAttribution({ source: "apple_music" })).toEqual({ provider: "Apple Music", url: null })
+  })
+
+  it("parses Lyricsfile documents with word timing", () => {
+    const parsed = parseLyricsfile(
+      [
+        "version: '1.0'",
+        "metadata:",
+        "  title: Dynamite",
+        "  artist: BTS",
+        "  duration_ms: 199054",
+        "  language: en",
+        "lines:",
+        "  - text: \"'Cause, ah-ah\"",
+        "    start_ms: 200",
+        "    end_ms: 1484",
+        "    words:",
+        "      - { text: \"'Cause, \", start_ms: 200, end_ms: 544 }",
+        "      - { text: 'ah-', start_ms: 544, end_ms: 1014 }",
+        "      - { text: 'ah', start_ms: 1014 }",
+        "  - text: ''",
+        "    start_ms: 1484",
+        "    end_ms: 2000",
+        "plain: |",
+        "  'Cause, ah-ah",
+      ].join("\n"),
+    )
+    expect(parsed.metadata).toMatchObject({ title: "Dynamite", artist: "BTS", duration: 199.054, language: "en" })
+    expect(parsed.type).toBe("syllable")
+    expect(parsed.lines[0]!.syllables).toEqual([
+      { text: "'Cause,", startTime: 200, endTime: 544, isPartOfWord: false },
+      { text: "ah-", startTime: 544, endTime: 1014, isPartOfWord: true },
+      { text: "ah", startTime: 1014, endTime: 1484, isPartOfWord: false },
+    ])
+    expect(parsed.lrc).toBe("[00:00.20]'Cause, ah-ah\n[00:01.48]")
+    expect(parsed.plain).toBe("'Cause, ah-ah")
+
+    const lineOnly = parseLyricsfile({ lines: [{ text: "a", start_ms: 0, end_ms: 9, words: [{ text: "a", start_ms: 0 }] }] })
+    expect(lineOnly.type).toBe("line")
+    expect(parseLyricsfile({ lines: [{ text: "unsynced" }] }).type).toBe("static")
+  })
+})
+
+describe("GET /v3/lyrics", () => {
+  const originalEnv = { ...process.env }
+  const origFetch = globalThis.fetch
+  let dir: string
+
+  beforeEach(() => {
+    clearLyricsCache()
+    clearCustomLyricsIndex()
+    clearMusixmatchToken()
+    process.env = { ...originalEnv }
+    delete process.env.SPICYLYRICS_API_KEY
+    delete process.env.MUSIXMATCH_USER_TOKEN
+    delete process.env.LYRICS_PROVIDERS
+    dir = mkdtempSync(join(tmpdir(), "lyrics-test-"))
+    process.env.LYRICS_DIR = dir
+  })
+
+  afterEach(() => {
+    globalThis.fetch = origFetch
+    process.env = { ...originalEnv }
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it("lists the endpoint in the root response", async () => {
+    const json = await (await get("/")).json()
+    expect(json.endpoints.lyrics).toContain("/v3/lyrics")
+  })
+
+  it("requires songName when autoget=false", async () => {
+    const res = await get("/v3/lyrics?autoget=false")
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain("songName")
+    expect((await get("/v3/lyrics?autoget=maybe")).status).toBe(400)
+  })
+
+  it("explains when autoget cannot read Spotify", async () => {
+    delete process.env.SPOTIFY_CLIENT_ID
+    delete process.env.SPOTIFY_CLIENT_SECRET
+    const res = await get("/v3/lyrics")
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toContain("autoget")
+  })
+
+  it("autogets lyrics for the Spotify track playing now", async () => {
+    clearSpotifyCache()
+    process.env.SPOTIFY_CLIENT_ID = "id"
+    process.env.SPOTIFY_CLIENT_SECRET = "secret"
+    await saveAccessToken("spotify_token", 3600)
+    const lyricsUrls: string[] = []
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url)
+      if (u.includes("api.spotify.com"))
+        return Response.json({
+          is_playing: true,
+          progress_ms: 2500,
+          device: { name: "PC", type: "Computer", volume_percent: 50 },
+          item: {
+            id: "spotify123",
+            name: "夜に駆ける",
+            duration_ms: 261013,
+            artists: [{ name: "YOASOBI", id: "a" }, { name: "Guest", id: "b" }],
+            album: { name: "THE BOOK", images: [] },
+            external_urls: { spotify: "https://open.spotify.com/track/spotify123" },
+          },
+        })
+      lyricsUrls.push(u)
+      return Response.json([
+        {
+          id: 7,
+          trackName: "夜に駆ける",
+          artistName: "YOASOBI",
+          albumName: "THE BOOK",
+          duration: 261,
+          instrumental: false,
+          plainLyrics: "a\nb\nc",
+          syncedLyrics: "[00:01.00]a\n[00:02.00]b\n[00:30.00]c",
+        },
+      ])
+    }) as typeof fetch
+
+    const res = await get("/v3/lyrics?provider=lrclib")
+    expect(res.status).toBe(200)
+    const json = await res.json()
+    expect(json.autoget).toBe(true)
+    expect(json.query).toMatchObject({ songName: "夜に駆ける", artist: "YOASOBI", album: "THE BOOK", spotifyId: "spotify123" })
+    expect(json.nowPlaying).toMatchObject({ isPlaying: true, current: true, currentLine: 1, track: { id: "spotify123", name: "夜に駆ける" } })
+    expect(json.nowPlaying.progressMs).toBeGreaterThanOrEqual(2500)
+    expect(json.data.provider).toBe("lrclib")
+    expect(lyricsUrls[0]).toContain(`artist_name=YOASOBI`)
+
+    // An explicit songName wins over autoget.
+    const manual = await (await get("/v3/lyrics?songName=Other&provider=lrclib")).json()
+    expect(manual.autoget).toBe(false)
+    expect(manual.nowPlaying).toBeUndefined()
+    clearSpotifyCache()
+  })
+
+  it("rejects unknown providers", async () => {
+    const res = await get("/v3/lyrics?songName=x&provider=lrclib,genius")
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain("genius")
+  })
+
+  it("returns synced lyrics from LRCLIB for a Japanese title", async () => {
+    const urls: string[] = []
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      urls.push(String(url))
+      return Response.json({
+        id: 42,
+        trackName: "夜に駆ける",
+        artistName: "YOASOBI",
+        albumName: "THE BOOK",
+        duration: 261,
+        instrumental: false,
+        plainLyrics: "沈むように溶けてゆくように",
+        syncedLyrics: "[00:00.80]沈むように溶けてゆくように",
+      })
+    }) as typeof fetch
+
+    const res = await get(`/v3/lyrics?songName=${encodeURIComponent("夜に駆ける")}&artist=YOASOBI`)
+    expect(res.status).toBe(200)
+    const json = await res.json()
+    expect(json.success).toBe(true)
+    expect(json.data.provider).toBe("lrclib")
+    expect(json.data.synced).toBe(true)
+    expect(json.data.script).toBe("japanese")
+    expect(json.data.lines[0]).toEqual({ startTime: 800, endTime: null, text: "沈むように溶けてゆくように" })
+    expect(json.attempts).toEqual([{ provider: "lrclib", status: "found" }])
+    expect(urls[0]).toContain("/get?")
+    expect(urls[0]).toContain(encodeURIComponent("夜に駆ける"))
+  })
+
+  it("falls through providers in order to a custom YAML file matched by alias", async () => {
+    writeFileSync(
+      join(dir, "song.yaml"),
+      [
+        "version: '1.0'",
+        "metadata:",
+        "  title: 後來的我們",
+        "  artist: 五月天",
+        "  duration_ms: 333000",
+        "  language: zh-Hant",
+        "  aliases: [后来的我们]",
+        "  artist_aliases: [Mayday]",
+        "lines:",
+        "  - text: 然後呢",
+        "    start_ms: 12500",
+        "    end_ms: 15000",
+        "  - text: 他們說",
+        "    start_ms: 15000",
+      ].join("\n"),
+    )
+    writeFileSync(join(dir, "Atom - ทางของฝุ่น.lrc"), "[00:01.00]บรรทัดแรก")
+
+    const seen: string[] = []
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url)
+      seen.push(u)
+      if (u.includes("lrclib")) return new Response("[]", { status: u.includes("/get") ? 404 : 200 })
+      if (u.includes("lrc.red")) return Response.json({ hits: [], next: null })
+      if (u.includes("token.get")) return Response.json({ message: { header: { status_code: 401, hint: "captcha" } } })
+      return new Response("unexpected", { status: 500 })
+    }) as typeof fetch
+
+    const res = await get(`/v3/lyrics?songName=${encodeURIComponent("后来的我们")}&artist=Mayday`)
+    expect(res.status).toBe(200)
+    const json = await res.json()
+    expect(json.data.provider).toBe("custom")
+    expect(json.data.track).toMatchObject({ title: "後來的我們", duration: 333, language: "zh-Hant" })
+    expect(json.data.attribution).toEqual({ provider: "Custom", url: null })
+    expect(json.data.lines).toEqual([
+      { startTime: 12500, endTime: 15000, text: "然後呢" },
+      { startTime: 15000, endTime: null, text: "他們說" },
+    ])
+    expect(json.data.lrc).toBe("[00:12.50]然後呢\n[00:15.00]他們說")
+    expect(json.attempts.map((a: any) => [a.provider, a.status])).toEqual([
+      ["lrclib", "not_found"],
+      ["lrcred", "not_found"],
+      ["spicylyrics", "skipped"],
+      ["musixmatch", "error"],
+      ["custom", "found"],
+    ])
+
+    const thai = await (await get(`/v3/lyrics?songName=${encodeURIComponent("ทางของฝุ่น")}&provider=custom`)).json()
+    expect(thai.data.track).toMatchObject({ title: "ทางของฝุ่น", artist: "Atom" })
+    expect(thai.data.script).toBe("thai")
+  })
+
+  it("parses Musixmatch richsync-less subtitles", async () => {
+    process.env.MUSIXMATCH_USER_TOKEN = "tok"
+    globalThis.fetch = (async () =>
+      Response.json({
+        message: {
+          header: { status_code: 200 },
+          body: {
+            macro_calls: {
+              "matcher.track.get": {
+                message: { header: { status_code: 200 }, body: { track: { track_name: "Dynamite", artist_name: "BTS", track_length: 199, instrumental: 0 } } },
+              },
+              "track.subtitles.get": {
+                message: {
+                  header: { status_code: 200 },
+                  body: { subtitle_list: [{ subtitle: { subtitle_body: JSON.stringify([{ text: "Cause I-I-I'm in the stars tonight", time: { total: 4.2 } }]) } }] },
+                },
+              },
+            },
+          },
+        },
+      })) as typeof fetch
+
+    const json = await (await get("/v3/lyrics?songName=Dynamite&artist=BTS&provider=musixmatch")).json()
+    expect(json.data.provider).toBe("musixmatch")
+    expect(json.data.lines[0].startTime).toBe(4200)
+    expect(json.data.lrc).toBe("[00:04.20]Cause I-I-I'm in the stars tonight")
+  })
+
+  it("fetches word-synced lyrics from lrc.red", async () => {
+    const urls: string[] = []
+    const agents: (string | null)[] = []
+    process.env.LRC_RED_CONTACT_EMAIL = "test@test.example"
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url)
+      urls.push(u)
+      agents.push(new Headers(init?.headers).get("user-agent"))
+      if (u.includes("/search.json"))
+        return Response.json({
+          hits: [
+            { isrc: "XX0000000001", title: "Butter", artist: "BTS", duration: 164 },
+            { isrc: "QM7282022872", title: "Dynamite", artist: "BTS", album: "BE", duration: 199.054 },
+          ],
+        })
+      return new Response(
+        "version: '1.0'\nmetadata:\n  title: Dynamite\n  artist: BTS\n  duration_ms: 199054\n  language: en\n" +
+          "lines:\n  - text: Shining through the city\n    start_ms: 1000\n    end_ms: 2000\n    words:\n" +
+          "      - { text: 'Shining ', start_ms: 1000, end_ms: 1400 }\n      - { text: 'through ', start_ms: 1400, end_ms: 1600 }\n" +
+          "      - { text: 'the ', start_ms: 1600, end_ms: 1700 }\n      - { text: city, start_ms: 1700, end_ms: 2000 }\n",
+      )
+    }) as typeof fetch
+
+    const json = await (await get("/v3/lyrics?songName=Dynamite&artist=BTS&provider=lrcred")).json()
+    expect(json.data.provider).toBe("lrcred")
+    expect(json.data.type).toBe("syllable")
+    expect(json.data.track).toMatchObject({ title: "Dynamite", isrc: "QM7282022872", language: "en" })
+    expect(json.data.lines[0].syllables).toHaveLength(4)
+    expect(json.data.attribution).toEqual({ provider: "lrc.red", url: "https://lrc.red/s/QM7282022872" })
+    expect(urls[1]).toBe("https://lrc.red/s/QM7282022872.lyricsfile.yaml")
+    expect(agents.every((a) => a === "yuki-api/1.0 (test@test.example)")).toBe(true)
+  })
+
+  it("searches Spicy Lyrics v1 with the secret key and only trusts exact matches", async () => {
+    process.env.SPICYLYRICS_API_KEY = "sl_sk_test"
+    const calls: { url: string; auth: string | null }[] = []
+    let tier = "exact"
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url)
+      calls.push({ url: u, auth: new Headers(init?.headers).get("authorization") })
+      if (u.includes("/v1/tracks/search"))
+        return Response.json({
+          Body: { results: [{ id: "4PTG3Z6ehGkBFwjybzWkR8", title: "Never Gonna Give You Up", artists: ["Rick Astley"], album: "Whenever You Need Somebody", duration: 213.573, tier }] },
+          Status: 200,
+        })
+      return Response.json({
+        Body: {
+          id: "4PTG3Z6ehGkBFwjybzWkR8",
+          ids: { spotify: "4PTG3Z6ehGkBFwjybzWkR8", isrc: "GBARL9300135" },
+          source: "apple_music",
+          Type: "Line",
+          Content: [{ Type: "Vocal", Text: "We're no strangers to love", StartTime: 18.5, EndTime: 22.1 }],
+        },
+        Status: 200,
+      })
+    }) as typeof fetch
+
+    const res = await get("/v3/lyrics?songName=Never%20Gonna%20Give%20You%20Up&artist=Rick%20Astley&duration=213.573&provider=spicylyrics")
+    const json = await res.json()
+    expect(json.data.provider).toBe("spicylyrics")
+    expect(json.data.lines[0]).toEqual({ startTime: 18500, endTime: 22100, text: "We're no strangers to love" })
+    expect(json.data.track).toMatchObject({ title: "Never Gonna Give You Up", artist: "Rick Astley", isrc: "GBARL9300135" })
+    expect(json.data.attribution).toEqual({ provider: "Apple Music", url: null })
+    expect(calls[0]!.url).toContain("/v1/tracks/search?title=Never+Gonna+Give+You+Up&limit=5&artist=Rick+Astley")
+    expect(calls[0]!.url).toContain("duration=213.573")
+    expect(calls[1]!.url).toBe("https://api.spicylyrics.org/v1/lyrics/4PTG3Z6ehGkBFwjybzWkR8")
+    expect(calls.every((c) => c.auth === "Bearer sl_sk_test")).toBe(true)
+
+    tier = "version"
+    const miss = await get("/v3/lyrics?songName=Never%20Gonna%20Give%20You%20Up&artist=Rick%20Astley&provider=spicylyrics&nocache=1")
+    expect(miss.status).toBe(404)
+  })
+
+  it("returns 404 with attempts when nothing matches", async () => {
+    globalThis.fetch = (async (url: string | URL | Request) =>
+      new Response("[]", { status: String(url).includes("/get") ? 404 : 200 })) as typeof fetch
+    const res = await get("/v3/lyrics?songName=nothing&provider=lrclib,custom")
+    expect(res.status).toBe(404)
+    const json = await res.json()
+    expect(json.success).toBe(false)
+    expect(json.attempts.map((a: any) => a.status)).toEqual(["not_found", "skipped"])
+  })
+})
