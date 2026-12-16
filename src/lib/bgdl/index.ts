@@ -102,7 +102,7 @@ export function pjskQueries(title: string, mv: PjskMvType, pjsk: Pick<PjskInfo, 
     `${title} プロセカ ${label}`,
     ...(extra.length ? [`${title} ${extra.join(" ")}`] : []),
     title,
-    ...altTitles.slice(0, 2).map((alt) => `${alt} ${label}`),
+    ...altTitles.slice(0, 3).map((alt) => `${alt} ${label}`),
   ]
   return dedupeTerms(queries)
 }
@@ -110,7 +110,7 @@ export function pjskQueries(title: string, mv: PjskMvType, pjsk: Pick<PjskInfo, 
 /** Queries for a normal song: "{title} {artist}", then alternative titles. */
 export function normalQueries(title: string, artists: string[], altTitles: string[] = []): string[] {
   const artist = artists[0] ?? ""
-  return dedupeTerms([`${title} ${artist}`, ...altTitles.slice(0, 2).map((alt) => `${alt} ${artist}`)])
+  return dedupeTerms([`${title} ${artist}`, ...altTitles.slice(0, 3).map((alt) => `${alt} ${artist}`)])
 }
 
 export interface FindResult extends Choice {

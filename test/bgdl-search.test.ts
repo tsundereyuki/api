@@ -7,9 +7,9 @@ import { existsSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { findVideo, normalQueries, pjskQueries, processTrack, type DownloaderConfig } from "../src/lib/bgdl"
-import { cleanTitle, detectPjsk, selectNormalMv, selectPjskMv, titleCandidates, titleScore, type Video } from "../src/lib/bgdl/match"
+import { cleanTitle, detectPjsk, selectNormalMv, selectPjskMv, titleCandidates, titleMatches, titleScore, type Video } from "../src/lib/bgdl/match"
 import { parseCurrentlyPlaying } from "../src/lib/bgdl/spotify"
-import { YouTubeClient, YouTubeError, YouTubeQuotaError, nextQuotaReset } from "../src/lib/bgdl/youtube"
+import { YouTubeClient, YouTubeError, YouTubeQuotaError, nextQuotaReset, relevanceLanguage } from "../src/lib/bgdl/youtube"
 
 const PJSK = "UCdMGYXL38w6htx6Yf9YJa-w"
 const FAN = "UCfanmade000000000000000"
@@ -318,5 +318,22 @@ describe("9-12. YouTube client", () => {
       throw new YouTubeError("YouTube request failed: TypeError")
     }
     expect((await processTrack(spotifyTrack("x", "Example Song", ["Example Artist"]), cfg, netSearch, async (u, d) => d)).status).toBe("search_failed")
+  })
+})
+
+describe("Thai and Japanese searches", () => {
+  it("matches Thai titles, which have no spaces between words", () => {
+    expect(titleMatches("ทดสอบเพลง Official MV", ["ทดสอบเพลง"])).toBe(true)
+    expect(titleMatches("【MV】ทดสอบเพลง - ศิลปิน", ["ทดสอบเพลง"], ["ศิลปิน"])).toBe(true)
+    expect(titleMatches("เพลงอื่นทั้งหมด", ["ทดสอบเพลง"])).toBe(false)
+  })
+
+  it("asks YouTube for results in the query's language", async () => {
+    expect(relevanceLanguage("ทดสอบเพลง ศิลปิน")).toBe("th")
+    expect(relevanceLanguage("命に嫌われている。 カンザキイオリ")).toBe("ja")
+    expect(relevanceLanguage("DAYBREAK FRONTLINE")).toBeNull()
+    const { c, calls } = client([ok(["a"])])
+    await c.search("ทดสอบเพลง", null)
+    expect(new URL(calls[0]!).searchParams.get("relevanceLanguage")).toBe("th")
   })
 })

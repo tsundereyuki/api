@@ -41,7 +41,9 @@ const REJECT_WORDS = [
   "instrumental", "off vocal", "cover", "歌ってみた", "踊ってみた", "karaoke", "reaction", "nightcore", "sped up",
   "slowed", "8d", "remix", "medley",
 ]
-const CJK = /[぀-ヿ㐀-鿿豈-﫿가-힯]/u
+// Scripts written without spaces between words (Japanese, Chinese, Korean titles, Thai, Lao,
+// Khmer, Myanmar): a term is matched anywhere, not only between spaces.
+const CJK = /[぀-ヿ㐀-鿿豈-﫿가-힯\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
 const TOPIC_SUFFIX = /\s*-\s*topic$/i
 
 function decodeEntities(text: string): string {

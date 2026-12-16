@@ -13,7 +13,14 @@
  */
 import { readFile } from "node:fs/promises"
 import { createLogger } from "../logger"
+import { detectScript } from "../lyrics/utils"
 import { normalizeForMatch, type Video } from "./match"
+
+/** YouTube relevanceLanguage for the query's script, so Thai or Japanese titles rank native uploads first. */
+export function relevanceLanguage(query: string): string | null {
+  const script = detectScript(query)
+  return ({ thai: "th", japanese: "ja", korean: "ko", chinese: "zh-Hans" } as Record<string, string>)[script] ?? null
+}
 
 const log = createLogger("YouTube")
 const API_BASE = "https://www.googleapis.com/youtube/v3"
@@ -233,6 +240,8 @@ export class YouTubeClient {
   async search(query: string, channelId: string | null, maxResults = 25): Promise<Video[]> {
     const params: Record<string, string> = { part: "snippet", type: "video", q: query, maxResults: String(maxResults), safeSearch: "none" }
     if (channelId) params.channelId = channelId
+    const language = relevanceLanguage(query)
+    if (language) params.relevanceLanguage = language
     // The response does not depend on the MV type, so 2DMV and 3DMV share identical queries.
     const cacheKey = `search|${normalizeForMatch(query)}|${channelId ?? "any"}|${maxResults}`
     log.info("YouTube search", { q: query, channel: channelId ?? "any" })
