@@ -203,22 +203,27 @@ describe("GET /v3/usebg", () => {
     expect(res.status).toBe(200)
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8")
     expect(res.headers.get("cache-control")).toBe("no-store")
-    expect(await res.json()).toEqual({ song: "DAYBREAK FRONTLINE", artists: "Orangestar, MORE MORE JUMP!", pjsk_mvtype: "2dmv" })
+    expect(await res.json()).toEqual({ song: "DAYBREAK FRONTLINE", artists: "Orangestar, MORE MORE JUMP!", pjsk_mvtype: "2dmv", offset: 0 })
   })
 
   it("reflects changes on the next request without a restart", async () => {
     writeAtomic(JSON.stringify({ song: "Example Song", artists: "Example Artist", pjsk_mvtype: "" }))
     expect((await (await get("/v3/usebg")).json()).song).toBe("Example Song")
     writeAtomic(JSON.stringify({ song: "命に嫌われている。", artists: "25時、ナイトコードで。", pjsk_mvtype: "3dmv" }))
-    expect(await (await get("/v3/usebg")).json()).toEqual({ song: "命に嫌われている。", artists: "25時、ナイトコードで。", pjsk_mvtype: "3dmv" })
+    expect(await (await get("/v3/usebg")).json()).toEqual({ song: "命に嫌われている。", artists: "25時、ナイトコードで。", pjsk_mvtype: "3dmv", offset: 0 })
     writeFileSync(useFile(), JSON.stringify({ song: "In Place", artists: "Edit", pjsk_mvtype: null }))
-    expect(await (await get("/v3/usebg")).json()).toEqual({ song: "In Place", artists: "Edit", pjsk_mvtype: null })
+    expect(await (await get("/v3/usebg")).json()).toEqual({ song: "In Place", artists: "Edit", pjsk_mvtype: null, offset: 0 })
+  })
+
+  it("returns the intro offset in seconds", async () => {
+    writeAtomic(JSON.stringify({ song: "S", artists: "A", pjsk_mvtype: "", offset: 3.5 }))
+    expect((await (await get("/v3/usebg")).json()).offset).toBe(3.5)
   })
 
   it("returns a controlled 503 for malformed or invalid files, never old data", async () => {
     writeAtomic(JSON.stringify({ song: "Old", artists: "Data", pjsk_mvtype: "" }))
     await get("/v3/usebg")
-    for (const bad of ['{"song": "Half', "[]", '{"song": 1, "artists": "A"}', '{"song": "S", "artists": "A", "pjsk_mvtype": "4dmv"}', '{"song": "S", "artists": ""}']) {
+    for (const bad of ['{"song": "Half', "[]", '{"song": 1, "artists": "A"}', '{"song": "S", "artists": "A", "pjsk_mvtype": "4dmv"}', '{"song": "S", "artists": ""}', '{"song": "S", "artists": "A", "offset": -1}', '{"song": "S", "artists": "A", "offset": "3"}']) {
       writeFileSync(useFile(), bad)
       const res = await get("/v3/usebg")
       expect(res.status).toBe(503)

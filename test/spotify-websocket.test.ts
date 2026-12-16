@@ -94,8 +94,8 @@ describe("Spotify WebSocket endpoint", () => {
         }
       })
       expect(messages[0]).toMatchObject({ success: false, loginUrl: "/v2/spotify/login" })
-      expect(messages[1]).toEqual({ success: true, data: { ...idle, isPlaying: true, progressMs: 1000 } })
-      expect(messages[2]).toEqual(snapshot)
+      expect(messages[1]).toEqual({ success: true, data: { ...idle, isPlaying: true, progressMs: 1000, backgroundsVersion: expect.any(String) } })
+      expect(messages[2]).toEqual({ success: true, data: { ...idle, backgroundsVersion: expect.any(String) } })
       const closed = new Promise<void>((resolve) => { socket.onclose = () => resolve() })
       socket.close()
       await closed

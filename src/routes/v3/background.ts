@@ -194,7 +194,8 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
       detail: {
         summary: "Selected background",
         description:
-          "Returns `background_use.json`, read fresh on every request: `{ song, artists, pjsk_mvtype }`. " +
+          "Returns `background_use.json`, read fresh on every request: `{ song, artists, pjsk_mvtype, offset }`. " +
+          "`offset` is the number of seconds to skip at the start of the video (for example an intro), 0 when not set. " +
           "`pjsk_mvtype` is `2dmv`, `3dmv`, or empty/null for a normal song. Empty `song` and `artists` mean nothing is selected. " +
           "Fetch the video with `/v3/background?songName={song}&artist={artists}&pjsk={pjsk_mvtype}`. " +
           "404 when no selection exists; 503 while the file is malformed (for example mid-edit).",
