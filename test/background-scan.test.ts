@@ -20,7 +20,11 @@ describe("background scan", () => {
 
       mkdirSync(join(dir, "pjsk", "2dmv"), { recursive: true })
       writeFileSync(join(dir, "pjsk", "2dmv", "A - B.webm"), "mv")
-      expect(await scanBackgrounds(dir)).not.toBe(one)
+      const pjsk = await scanBackgrounds(dir)
+      expect(pjsk).not.toBe(one)
+
+      writeFileSync(join(dir, "Clip - Artist.mp4"), "mp4")
+      expect(await scanBackgrounds(dir)).not.toBe(pjsk)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

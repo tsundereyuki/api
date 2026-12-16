@@ -5,7 +5,7 @@ import { createLogger } from "./logger"
 /**
  * Background videos and the background_use.json selection file.
  *
- * Layout (BACKGROUND_DATA_DIR, default ./data):
+ * Layout (BACKGROUND_DATA_DIR, default ./data; .mp4 is served too when there is no .webm):
  *   data/{song} - {artist}.webm
  *   data/pjsk/2dmv/{song} - {artist}.webm
  *   data/pjsk/3dmv/{song} - {artist}.webm
@@ -21,6 +21,10 @@ export const PJSK_MV_TYPES = ["2dmv", "3dmv"] as const
 export type PjskMvType = (typeof PJSK_MV_TYPES)[number]
 
 export const BACKGROUND_EXTENSION = ".webm"
+/** File types /v3/background serves, in lookup order: the downloader's WebM first, then MP4 added by hand. */
+export const SERVED_BACKGROUND_TYPES = { ".webm": "video/webm", ".mp4": "video/mp4" } as const
+export type ServedExtension = keyof typeof SERVED_BACKGROUND_TYPES
+export const SERVED_EXTENSIONS = Object.keys(SERVED_BACKGROUND_TYPES) as ServedExtension[]
 /** Longest file stem in UTF-8 bytes, leaving room for ".webm" and temporary suffixes. */
 export const MAX_STEM_BYTES = 240
 /** Longest accepted song or artist value, in characters, before normalization. */
@@ -125,6 +129,7 @@ export interface BackgroundFile {
   name: string
   size: number
   mtimeMs: number
+  contentType: string
 }
 
 /**
@@ -133,17 +138,24 @@ export interface BackgroundFile {
  */
 export async function findBackground(song: string, artist: string, pjsk: PjskMvType | null): Promise<BackgroundFile | null> {
   const dataDir = getBackgroundDataDir()
-  const candidate = backgroundPath(song, artist, pjsk, dataDir)
-  const name = candidate.slice(candidate.lastIndexOf(sep) + 1)
-  log.debug("Looking up background", { song, artist, pjsk: pjsk ?? "none", file: name })
+  const webm = backgroundPath(song, artist, pjsk, dataDir)
+  for (const ext of SERVED_EXTENSIONS) {
+    const found = await findFile(webm.slice(0, -BACKGROUND_EXTENSION.length) + ext, dataDir, SERVED_BACKGROUND_TYPES[ext])
+    if (found) return found
+  }
+  log.info("Background not found", { song, artist, pjsk: pjsk ?? "none", file: webm.slice(webm.lastIndexOf(sep) + 1) })
+  return null
+}
 
+async function findFile(candidate: string, dataDir: string, contentType: string): Promise<BackgroundFile | null> {
+  const name = candidate.slice(candidate.lastIndexOf(sep) + 1)
+  log.debug("Looking up background", { file: name })
   let real: string
   let realRoot: string
   try {
     real = await realpath(candidate)
     realRoot = await realpath(dataDir)
   } catch {
-    log.info("Background not found", { song, artist, pjsk: pjsk ?? "none", file: name })
     return null
   }
   if (!real.startsWith(realRoot + sep)) {
@@ -156,7 +168,7 @@ export async function findBackground(song: string, artist: string, pjsk: PjskMvT
     return null
   }
   log.debug("Background found", { file: name, size: info.size })
-  return { path: real, name, size: info.size, mtimeMs: info.mtimeMs }
+  return { path: real, name, size: info.size, mtimeMs: info.mtimeMs, contentType }
 }
 
 // ---------------------------------------------------------------------------
