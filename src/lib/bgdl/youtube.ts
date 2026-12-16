@@ -5,7 +5,9 @@
  *   - runs requests one at a time, at least YOUTUBE_MIN_INTERVAL_MS apart
  *   - retries HTTP 429 / rateLimitExceeded with exponential backoff and jitter,
  *     honouring Retry-After, at most YOUTUBE_MAX_RETRIES times
- *   - stops all requests until the daily reset (midnight Pacific) on quotaExceeded,
+ *   - waits for the next minute on a per-minute quota (e.g. "Search queries per minute"),
+ *     which Google also reports as quotaExceeded
+ *   - stops all requests until the daily reset (midnight Pacific) on the daily quota,
  *     and for a cool-down after rate-limit retries run out
  * The key is sent in the X-Goog-Api-Key header, so it never appears in URLs, errors or logs.
  */
@@ -193,16 +195,22 @@ export class YouTubeClient {
       if (res.ok) return res.json()
 
       let reason = ""
+      let message = ""
       try {
-        reason = (await res.json())?.error?.errors?.[0]?.reason || ""
+        const error = (await res.json())?.error
+        reason = error?.errors?.[0]?.reason || ""
+        message = String(error?.message || error?.errors?.[0]?.message || "")
       } catch {}
-      if (reason === "quotaExceeded" || reason === "dailyLimitExceeded") {
+      // "Search queries per minute" and "Queries per minute" also come back as
+      // quotaExceeded; only a daily limit should pause requests until the reset.
+      const perMinute = reason === "quotaExceeded" && /per\s+minute/i.test(message)
+      if (!perMinute && (reason === "quotaExceeded" || reason === "dailyLimitExceeded")) {
         const until = nextQuotaReset(this.now())
         this.blocked = { kind: "quota", until, reason }
         log.error("YouTube daily quota exhausted; no more requests until the reset", { until: new Date(until).toISOString(), requests: this.stats.requests })
         throw new YouTubeQuotaError(`YouTube daily quota exhausted (${reason})`, "quota", until)
       }
-      const rateLimited = res.status === 429 || reason === "rateLimitExceeded" || reason === "userRateLimitExceeded"
+      const rateLimited = perMinute || res.status === 429 || reason === "rateLimitExceeded" || reason === "userRateLimitExceeded"
       if (!rateLimited) throw new YouTubeError(`YouTube ${endpoint} failed (HTTP ${res.status}${reason ? `, ${reason}` : ""})`)
 
       if (attempt >= this.opts.maxRetries) {
@@ -212,9 +220,12 @@ export class YouTubeClient {
         throw new YouTubeQuotaError(`YouTube rate limited (HTTP ${res.status}${reason ? `, ${reason}` : ""}) after ${attempt} retries`, "rate_limit", until)
       }
       const backoff = Math.min(this.opts.maxBackoffMs, this.opts.baseBackoffMs * 2 ** attempt)
-      const delay = Math.min(this.opts.maxBackoffMs, retryAfterMs(res.headers.get("retry-after"), this.now()) ?? backoff * (0.5 + this.random()))
+      const retryAfter = retryAfterMs(res.headers.get("retry-after"), this.now())
+      const delay = perMinute
+        ? (retryAfter ?? 60_000 - (this.now() % 60_000)) + 1000 * this.random() // the minute window resets
+        : Math.min(this.opts.maxBackoffMs, retryAfter ?? backoff * (0.5 + this.random()))
       this.stats.retries++
-      log.warn("YouTube rate limited; retrying", { status: res.status, reason, attempt: attempt + 1, maxRetries: this.opts.maxRetries, delayMs: Math.round(delay) })
+      log.warn(perMinute ? "YouTube per-minute quota used up; retrying next minute" : "YouTube rate limited; retrying", { status: res.status, reason, attempt: attempt + 1, maxRetries: this.opts.maxRetries, delayMs: Math.round(delay) })
       await this.sleep(delay)
     }
   }

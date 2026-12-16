@@ -245,6 +245,31 @@ describe("9-12. YouTube client", () => {
     expect(new Date(reset).toISOString()).toBe("2026-12-17T08:01:00.000Z")
   })
 
+  it("11b. a per-minute search quota waits for the next minute instead of the daily reset", async () => {
+    const perMinute = {
+      status: 403,
+      body: {
+        error: {
+          message: "Quota exceeded for quota metric 'Search queries' and limit 'Search queries per minute' of service 'youtube.googleapis.com'",
+          errors: [{ reason: "quotaExceeded" }],
+        },
+      },
+    }
+    const { c, calls, sleeps } = client([perMinute, ok(["a"])])
+    expect((await c.search("q", PJSK)).map((x) => x.id)).toEqual(["a"])
+    expect(calls.length).toBe(2)
+    expect(sleeps[0]).toBe(60_000 - (1_800_000_000_000 % 60_000) + 500) // rest of the minute + jitter
+    expect(c.blockedUntil()).toBeNull()
+  })
+
+  it("11c. per-minute quota that never clears pauses briefly, not until the daily reset", async () => {
+    const perMinute = { status: 403, body: { error: { message: "limit 'Search queries per minute'", errors: [{ reason: "quotaExceeded" }] } } }
+    const { c, calls } = client([perMinute, perMinute, perMinute, perMinute])
+    const err = await c.search("q", PJSK).catch((e) => e)
+    expect(err.kind).toBe("rate_limit")
+    expect(calls.length).toBe(4)
+  })
+
   it("12. a failed search is reported as a failure, not as 'no MV'", async () => {
     const cands = titleCandidates("DAYBREAK FRONTLINE")
     const pick = (r: Video[]) => selectPjskMv(r, "2dmv", cands, [PJSK])
