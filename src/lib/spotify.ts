@@ -7,6 +7,9 @@ import type {
 } from "../types/spotify"
 import { getEnv } from "../types/env"
 import { getClient } from "../redis/client"
+import { createLogger } from "./logger"
+
+const log = createLogger("Spotify")
 
 const SPOTIFY_API_BASE = "https://api.spotify.com/v1"
 const SPOTIFY_ACCOUNTS_BASE = "https://accounts.spotify.com"
@@ -316,22 +319,29 @@ export function parseSpotifyTrack(item: any): SpotifyTrack {
   }
 }
 
-export async function fetchSpotifyApi(endpoint: string, retried = false): Promise<{ status: number; data: any }> {
+export async function fetchSpotifyApi(
+  endpoint: string,
+  retried = false,
+  extraHeaders: Record<string, string> = {},
+): Promise<{ status: number; data: any }> {
   const token = await getValidAccessToken()
 
   const url = endpoint.startsWith("http") ? endpoint : `${SPOTIFY_API_BASE}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`
 
   const res = await fetch(url, {
     headers: {
+      ...extraHeaders,
       Authorization: `Bearer ${token}`,
     },
   })
+
+  log.debug("Spotify API request", { endpoint: url.replace(SPOTIFY_API_BASE, ""), status: res.status, retried })
 
   if (res.status === 401 && !retried) {
     // Token may have expired, force refresh and retry once
     inMemoryAccessToken = null
     await refreshAccessToken()
-    return fetchSpotifyApi(endpoint, true)
+    return fetchSpotifyApi(endpoint, true, extraHeaders)
   }
 
   if (res.status === 204) {
@@ -340,6 +350,7 @@ export async function fetchSpotifyApi(endpoint: string, retried = false): Promis
 
   if (!res.ok) {
     const errorText = await res.text()
+    log.warn("Spotify API error", { endpoint: url.replace(SPOTIFY_API_BASE, ""), status: res.status, body: errorText })
     throw new SpotifyApiError(`Spotify API error: ${errorText}`, res.status)
   }
 
@@ -429,6 +440,18 @@ export async function getCurrentlyPlaying(skipCache = false): Promise<SpotifyCur
       contextType: d.context?.type || null,
       contextUrl: d.context?.external_urls?.spotify || d.context?.href || null,
     }
+  }
+
+  if (result.track) {
+    log.debug("Parsed current Spotify track", {
+      isPlaying: result.isPlaying,
+      id: result.track.id,
+      title: result.track.name,
+      artists: result.track.artist,
+      progressMs: result.progressMs,
+    })
+  } else {
+    log.debug("Nothing playing on Spotify", { lastPlayed: result.lastPlayed?.name ?? null })
   }
 
   // Cache for 3 seconds to avoid hammering Spotify when polled frequently

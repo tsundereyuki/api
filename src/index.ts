@@ -8,10 +8,13 @@ import { promptpay } from "./routes/promptpay"
 import { lastfmRoute, lastfmRedirects } from "./routes/v2/lastfm"
 import { spotifyRoute, spotifyRedirects, createSpotifyWebSocketRoute } from "./routes/v2/spotify"
 import { lyricsRoute } from "./routes/v3/lyrics"
+import { backgroundRoute } from "./routes/v3/background"
+import { requestLogger } from "./lib/request-logger"
 import { docsPage } from "./docs"
 import { materialExpressiveMonochrome } from "./docs/theme"
 
 const app = new Elysia()
+  .use(requestLogger)
   .use(
     swagger({
       path: "/_spec",
@@ -50,6 +53,7 @@ const app = new Elysia()
           { name: "Last.fm", description: "Now playing, listening history, charts, and profile data." },
           { name: "Spotify", description: "Playback state, listening history, and OAuth utilities." },
           { name: "Lyrics", description: "Synced and plain lyrics search across custom files, LRCLIB, lrc.red, Spicy Lyrics, and Musixmatch." },
+          { name: "Background", description: "WebM background videos for songs, and the currently selected background." },
           { name: "Utilities", description: "Health, time, social links, and PromptPay helpers." },
         ],
       },
@@ -94,6 +98,10 @@ const app = new Elysia()
           callback: "/v2/spotify/callback",
         },
         lyrics: "/v3/lyrics?songName=:song&artist=:artist",
+        background: {
+          video: "/v3/background?songName=:song&artist=:artist&pjsk=:2dmv|3dmv",
+          selected: "/v3/usebg",
+        },
         docs: "/docs",
         playground: "/playground",
         openapi: {
@@ -120,6 +128,7 @@ const app = new Elysia()
   .use(createSpotifyWebSocketRoute())
   .use(spotifyRedirects)
   .use(lyricsRoute)
+  .use(backgroundRoute)
 
 const loadSpec = async (): Promise<unknown> => {
   const res = await app.fetch(new Request("http://localhost/_spec/json"))

@@ -1,0 +1,7 @@
+{
+  "_comment": "Optional extra titles for matching YouTube results, keyed by the Spotify title. The downloader already asks Spotify for the Japanese title; add entries here only when that is not enough.",
+  "aliases": {
+    "Hated by Life Itself": ["命に嫌われている。", "命に嫌われている"],
+    "Lost Umbrella": ["ロストアンブレラ"]
+  }
+}

@@ -6,6 +6,7 @@ import { RedisService } from "./redis/service"
 import { createDiscordRoutes } from "./routes/v2/discord"
 import { discordAuth } from "./routes/v2/discord-auth"
 import { createBot, startBot, stopBot, getBot } from "./bot/client"
+import { startWatcher } from "./lib/bgdl"
 
 const env = validateEnv()
 
@@ -27,6 +28,10 @@ async function main(): Promise<void> {
 
   app.listen(env.PORT)
   console.log(`Server running on http://localhost:${env.PORT}`)
+
+  // Optional: follow Spotify and download backgrounds inside the API process.
+  const watchSeconds = Number(process.env.BACKGROUND_DOWNLOADER_WATCH || 0)
+  if (watchSeconds > 0) startWatcher(watchSeconds)
 }
 
 main().catch((err) => {

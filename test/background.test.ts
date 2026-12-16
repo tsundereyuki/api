@@ -1,0 +1,281 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import app from "../src/index"
+import { BackgroundNameError, backgroundFileName, backgroundPath, validateBackgroundUse } from "../src/lib/backgrounds"
+import { redact } from "../src/lib/logger"
+import { safeQuery } from "../src/lib/request-logger"
+import { parseRange } from "../src/routes/v3/background"
+
+const fixture = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "background-filenames.json"), "utf8")) as {
+  valid: { name: string; song: string; artist: string; expected: string }[]
+  invalid: { name: string; song: string; artist: string }[]
+}
+
+const get = (path: string, headers: Record<string, string> = {}, method = "GET") =>
+  app.handle(new Request(`http://localhost${path}`, { method, headers }))
+
+const bgUrl = (song: string, artist: string, pjsk?: string) =>
+  `/v3/background?songName=${encodeURIComponent(song)}&artist=${encodeURIComponent(artist)}${pjsk !== undefined ? `&pjsk=${encodeURIComponent(pjsk)}` : ""}`
+
+let root: string
+let dataDir: string
+let outside: string
+const bytes = new Uint8Array(4096).map((_, i) => i % 251)
+
+function put(rel: string, content: Uint8Array | string = bytes) {
+  const full = join(dataDir, rel)
+  mkdirSync(join(full, ".."), { recursive: true })
+  writeFileSync(full, content)
+}
+
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), "bg-test-"))
+  dataDir = join(root, "data")
+  outside = join(root, "secret")
+  mkdirSync(dataDir, { recursive: true })
+  mkdirSync(outside, { recursive: true })
+  writeFileSync(join(outside, "secret.webm"), "top secret")
+  process.env.BACKGROUND_DATA_DIR = dataDir
+  delete process.env.BACKGROUND_USE_FILE
+
+  put("Example Song - Example Artist.webm")
+  put("Example Song - Example Artist.mp4", "old mp4")
+  put("pjsk/2dmv/DAYBREAK FRONTLINE - Orangestar, MORE MORE JUMP!.webm", "2dmv")
+  put("pjsk/3dmv/DAYBREAK FRONTLINE - Orangestar, MORE MORE JUMP!.webm", "3dmv!")
+  put("pjsk/2dmv/命に嫌われている。 - 25時、ナイトコードで。, Leo⧸need.webm", "jp")
+  put("Empty - File.webm", "")
+  symlinkSync(join(outside, "secret.webm"), join(dataDir, "Link - Out.webm"))
+})
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true })
+  delete process.env.BACKGROUND_DATA_DIR
+})
+
+describe("Background file names (shared with the Python downloader)", () => {
+  for (const c of fixture.valid) {
+    it(`valid: ${c.name}`, () => expect(backgroundFileName(c.song, c.artist)).toBe(c.expected))
+  }
+  for (const c of fixture.invalid) {
+    it(`invalid: ${c.name}`, () => expect(() => backgroundFileName(c.song, c.artist)).toThrow(BackgroundNameError))
+  }
+
+  it("keeps paths inside their folder", () => {
+    const p = backgroundPath("../../etc/passwd", "..", "2dmv", "/srv/data")
+    expect(p.startsWith("/srv/data/pjsk/2dmv/")).toBe(true)
+    expect(backgroundPath("A", "B", null, "/srv/data")).toBe("/srv/data/A - B.webm")
+  })
+})
+
+describe("parseRange", () => {
+  it("parses single ranges", () => {
+    expect(parseRange("bytes=0-99", 1000)).toEqual({ start: 0, end: 99 })
+    expect(parseRange("bytes=900-", 1000)).toEqual({ start: 900, end: 999 })
+    expect(parseRange("bytes=-100", 1000)).toEqual({ start: 900, end: 999 })
+    expect(parseRange("bytes=990-5000", 1000)).toEqual({ start: 990, end: 999 })
+    expect(parseRange("bytes=-5000", 1000)).toEqual({ start: 0, end: 999 })
+  })
+  it("rejects or ignores bad ranges", () => {
+    expect(parseRange("bytes=1000-", 1000)).toBe("unsatisfiable")
+    expect(parseRange("bytes=50-10", 1000)).toBe("unsatisfiable")
+    expect(parseRange("bytes=-0", 1000)).toBe("unsatisfiable")
+    expect(parseRange("bytes=0-1,5-6", 1000)).toBeNull()
+    expect(parseRange("items=0-1", 1000)).toBeNull()
+    expect(parseRange(null, 1000)).toBeNull()
+  })
+})
+
+describe("GET /v3/background", () => {
+  it("streams a normal background as inline video/webm", async () => {
+    const res = await get(bgUrl("Example Song", "Example Artist"))
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-type")).toBe("video/webm")
+    expect(res.headers.get("content-disposition")).toStartWith("inline;")
+    expect(res.headers.get("accept-ranges")).toBe("bytes")
+    expect(res.headers.get("content-length")).toBe("4096")
+    expect(res.headers.get("access-control-allow-origin")).toBe("*")
+    expect(res.headers.get("cache-control")).toContain("must-revalidate")
+    expect(res.headers.get("etag")).toBeTruthy()
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes)
+  })
+
+  it("serves Project SEKAI 2DMV and 3DMV from their folders", async () => {
+    const two = await get(bgUrl("DAYBREAK FRONTLINE", "Orangestar, MORE MORE JUMP!", "2dmv"))
+    const three = await get(bgUrl("DAYBREAK FRONTLINE", "Orangestar, MORE MORE JUMP!", "3DMV"))
+    expect([two.status, await two.text()]).toEqual([200, "2dmv"])
+    expect([three.status, await three.text()]).toEqual([200, "3dmv!"])
+    const none = await get(bgUrl("DAYBREAK FRONTLINE", "Orangestar, MORE MORE JUMP!"))
+    expect(none.status).toBe(404)
+  })
+
+  it("handles Japanese, punctuation and a slash in the artist", async () => {
+    const res = await get(bgUrl("命に嫌われている。", "25時、ナイトコードで。, Leo/need", "2dmv"))
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe("jp")
+    expect(res.headers.get("content-disposition")).toContain("filename*=UTF-8''")
+  })
+
+  it("supports Range requests for seeking", async () => {
+    const res = await get(bgUrl("Example Song", "Example Artist"), { range: "bytes=100-199" })
+    expect(res.status).toBe(206)
+    expect(res.headers.get("content-range")).toBe("bytes 100-199/4096")
+    expect(res.headers.get("content-length")).toBe("100")
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes.slice(100, 200))
+
+    const tail = await get(bgUrl("Example Song", "Example Artist"), { range: "bytes=-10" })
+    expect(tail.status).toBe(206)
+    expect(new Uint8Array(await tail.arrayBuffer())).toEqual(bytes.slice(4086))
+
+    const bad = await get(bgUrl("Example Song", "Example Artist"), { range: "bytes=5000-" })
+    expect(bad.status).toBe(416)
+    expect(bad.headers.get("content-range")).toBe("bytes */4096")
+  })
+
+  it("revalidates with ETag and honours If-Range", async () => {
+    const first = await get(bgUrl("Example Song", "Example Artist"))
+    const etag = first.headers.get("etag")!
+    expect((await get(bgUrl("Example Song", "Example Artist"), { "if-none-match": etag })).status).toBe(304)
+    const stale = await get(bgUrl("Example Song", "Example Artist"), { range: "bytes=0-9", "if-range": '"stale"' })
+    expect(stale.status).toBe(200)
+    const fresh = await get(bgUrl("Example Song", "Example Artist"), { range: "bytes=0-9", "if-range": etag })
+    expect(fresh.status).toBe(206)
+  })
+
+  it("answers HEAD without a body", async () => {
+    const res = await get(bgUrl("Example Song", "Example Artist"), {}, "HEAD")
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-type")).toBe("video/webm")
+    expect((await res.arrayBuffer()).byteLength).toBe(0)
+  })
+
+  it("returns 404 for missing, empty, or outside-the-folder files", async () => {
+    for (const url of [
+      bgUrl("Missing", "Nobody"),
+      bgUrl("Empty", "File"),
+      bgUrl("Link", "Out"),
+      bgUrl("../secret/secret", "x"),
+      bgUrl("..", ".."),
+    ]) {
+      const res = await get(url)
+      expect(res.status).toBe(404)
+      const body = await res.json()
+      expect(body.success).toBe(false)
+      expect(JSON.stringify(body)).not.toContain(root)
+    }
+  })
+
+  it("rejects invalid parameters", async () => {
+    expect((await get(bgUrl("Example Song", "Example Artist", "4dmv"))).status).toBe(400)
+    expect((await get(bgUrl("Example Song", "Example Artist", "../2dmv"))).status).toBe(400)
+    expect((await get("/v3/background?artist=A")).status).toBe(400)
+    expect((await get("/v3/background?songName=A")).status).toBe(400)
+    expect((await get(bgUrl(" ", "A"))).status).toBe(400)
+    expect((await get(bgUrl("x".repeat(501), "A"))).status).toBe(400)
+  })
+
+  it("never touches existing MP4 files", async () => {
+    await get(bgUrl("Example Song", "Example Artist"))
+    expect(readFileSync(join(dataDir, "Example Song - Example Artist.mp4"), "utf8")).toBe("old mp4")
+  })
+})
+
+describe("GET /v3/usebg", () => {
+  const useFile = () => join(dataDir, "background_use.json")
+  const writeAtomic = (value: string) => {
+    const tmp = join(dataDir, `.background_use.${Math.random().toString(36).slice(2)}.tmp`)
+    writeFileSync(tmp, value)
+    renameSync(tmp, useFile())
+  }
+
+  beforeEach(() => rmSync(useFile(), { force: true }))
+
+  it("returns 404 when no file exists", async () => {
+    const res = await get("/v3/usebg")
+    expect(res.status).toBe(404)
+    expect((await res.json()).success).toBe(false)
+  })
+
+  it("returns the file contents as JSON, uncached", async () => {
+    writeAtomic(JSON.stringify({ song: "DAYBREAK FRONTLINE", artists: "Orangestar, MORE MORE JUMP!", pjsk_mvtype: "2dmv" }))
+    const res = await get("/v3/usebg")
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8")
+    expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(await res.json()).toEqual({ song: "DAYBREAK FRONTLINE", artists: "Orangestar, MORE MORE JUMP!", pjsk_mvtype: "2dmv" })
+  })
+
+  it("reflects changes on the next request without a restart", async () => {
+    writeAtomic(JSON.stringify({ song: "Example Song", artists: "Example Artist", pjsk_mvtype: "" }))
+    expect((await (await get("/v3/usebg")).json()).song).toBe("Example Song")
+    writeAtomic(JSON.stringify({ song: "命に嫌われている。", artists: "25時、ナイトコードで。", pjsk_mvtype: "3dmv" }))
+    expect(await (await get("/v3/usebg")).json()).toEqual({ song: "命に嫌われている。", artists: "25時、ナイトコードで。", pjsk_mvtype: "3dmv" })
+    writeFileSync(useFile(), JSON.stringify({ song: "In Place", artists: "Edit", pjsk_mvtype: null }))
+    expect(await (await get("/v3/usebg")).json()).toEqual({ song: "In Place", artists: "Edit", pjsk_mvtype: null })
+  })
+
+  it("returns a controlled 503 for malformed or invalid files, never old data", async () => {
+    writeAtomic(JSON.stringify({ song: "Old", artists: "Data", pjsk_mvtype: "" }))
+    await get("/v3/usebg")
+    for (const bad of ['{"song": "Half', "[]", '{"song": 1, "artists": "A"}', '{"song": "S", "artists": "A", "pjsk_mvtype": "4dmv"}', '{"song": "S", "artists": ""}']) {
+      writeFileSync(useFile(), bad)
+      const res = await get("/v3/usebg")
+      expect(res.status).toBe(503)
+      const text = await res.text()
+      expect(text).not.toContain("Old")
+      expect(text).not.toContain(root)
+    }
+  })
+
+  it("never exposes partial JSON while the file is replaced atomically", async () => {
+    const a = JSON.stringify({ song: "A".repeat(20000), artists: "A", pjsk_mvtype: "" })
+    const b = JSON.stringify({ song: "B".repeat(20000), artists: "B", pjsk_mvtype: "2dmv" })
+    writeAtomic(a)
+    let writing = true
+    const writer = (async () => {
+      for (let i = 0; i < 200; i++) {
+        writeAtomic(i % 2 ? a : b)
+        if (i % 10 === 0) await Bun.sleep(0)
+      }
+      writing = false
+    })()
+    const statuses: number[] = []
+    while (writing) {
+      const res = await get("/v3/usebg")
+      statuses.push(res.status)
+      const body = await res.json()
+      expect([body.artists, body.song[0]]).toEqual(body.artists === "A" ? ["A", "A"] : ["B", "B"])
+    }
+    await writer
+    expect(statuses.every((s) => s === 200)).toBe(true)
+  })
+
+  it("validates structure", () => {
+    expect(validateBackgroundUse({ song: "", artists: "", pjsk_mvtype: "" })).toBeNull()
+    expect(validateBackgroundUse({ song: "S", artists: "A" })).toBeNull()
+    expect(validateBackgroundUse(null)).not.toBeNull()
+    expect(validateBackgroundUse({ song: "S", artists: ["A"] })).not.toBeNull()
+  })
+})
+
+describe("Log redaction", () => {
+  it("hides secret query values and fields", () => {
+    const url = new URL("http://x/v2/spotify/callback?code=abc&state=1&api_key=k&access_token=t&songName=Lemon")
+    expect(safeQuery(url)).toBe("code=[redacted]&state=1&api_key=[redacted]&access_token=[redacted]&songName=Lemon")
+    expect(redact({ authorization: "Bearer x", refresh_token: "y", song: "z" })).toEqual({
+      authorization: "[redacted]",
+      refresh_token: "[redacted]",
+      song: "z",
+    })
+  })
+})
+
+describe("Existing endpoints", () => {
+  it("still respond", async () => {
+    expect((await get("/health")).status).toBe(200)
+    const root = await (await get("/")).json()
+    expect(root.endpoints.background.selected).toBe("/v3/usebg")
+    expect(root.endpoints.lyrics).toBeTruthy()
+  })
+})

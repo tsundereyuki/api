@@ -1,0 +1,139 @@
+{
+  "official_channels": [
+    "UCdMGYXL38w6htx6Yf9YJa-w"
+  ],
+  "hated_3dmv_search": [
+    {
+      "id": "lostU3d",
+      "title": "【25時、ナイトコードで。 × 初音ミク】ロストアンブレラ【3DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    },
+    {
+      "id": "fanHated3d",
+      "title": "命に嫌われている。 3DMV 【プロセカ MMD】",
+      "channel_id": "UCfanmadeChannel000000000",
+      "channel_title": "fan uploads"
+    },
+    {
+      "id": "hated3d",
+      "title": "【25時、ナイトコードで。 × 初音ミク】命に嫌われている。【3DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    }
+  ],
+  "hated_3dmv_search_only_wrong": [
+    {
+      "id": "lostU3d",
+      "title": "【25時、ナイトコードで。 × 初音ミク】ロストアンブレラ【3DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    },
+    {
+      "id": "fanHated3d",
+      "title": "命に嫌われている。 3DMV 【プロセカ MMD】",
+      "channel_id": "UCfanmadeChannel000000000",
+      "channel_title": "fan uploads"
+    }
+  ],
+  "hated_2dmv_search": [
+    {
+      "id": "lostU2d",
+      "title": "【25時、ナイトコードで。 × 初音ミク】ロストアンブレラ【2DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    },
+    {
+      "id": "hated3d",
+      "title": "【25時、ナイトコードで。 × 初音ミク】命に嫌われている。【3DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    },
+    {
+      "id": "hated2d",
+      "title": "【25時、ナイトコードで。 × 初音ミク】命に嫌われている。【2DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    }
+  ],
+  "lost_umbrella_3dmv_search": [
+    {
+      "id": "hated3d",
+      "title": "【25時、ナイトコードで。 × 初音ミク】命に嫌われている。【3DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    },
+    {
+      "id": "lostU3d",
+      "title": "【25時、ナイトコードで。 × 初音ミク】ロストアンブレラ【3DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    }
+  ],
+  "daybreak_2dmv_search": [
+    {
+      "id": "daybreak3d",
+      "title": "【MORE MORE JUMP！ × 初音ミク】DAYBREAK FRONTLINE【3DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    },
+    {
+      "id": "fanDaybreak2d",
+      "title": "DAYBREAK FRONTLINE 2DMV (fan made)",
+      "channel_id": "UCfanmadeChannel000000000",
+      "channel_title": "fan uploads"
+    },
+    {
+      "id": "daybreakLive",
+      "title": "【LIVE】MORE MORE JUMP！ DAYBREAK FRONTLINE",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    },
+    {
+      "id": "daybreak2d",
+      "title": "【MORE MORE JUMP！ × 初音ミク】DAYBREAK FRONTLINE",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    }
+  ],
+  "daybreak_3dmv_search": [
+    {
+      "id": "daybreak2d",
+      "title": "【MORE MORE JUMP！ × 初音ミク】DAYBREAK FRONTLINE",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    },
+    {
+      "id": "daybreak3d",
+      "title": "【MORE MORE JUMP！ × 初音ミク】DAYBREAK FRONTLINE【3DMV】",
+      "channel_id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "channel_title": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク"
+    }
+  ],
+  "normal_search": [
+    {
+      "id": "otherSong",
+      "title": "Example Artist - Another Song (Official Music Video)",
+      "channel_id": "UCexample",
+      "channel_title": "Example Artist"
+    },
+    {
+      "id": "cover",
+      "title": "Example Song (cover)",
+      "channel_id": "UCcover",
+      "channel_title": "Someone Else"
+    },
+    {
+      "id": "wrongArtist",
+      "title": "Example Song",
+      "channel_id": "UCwrong",
+      "channel_title": "Different Band"
+    },
+    {
+      "id": "normalMv",
+      "title": "Example Song (Official Music Video)",
+      "channel_id": "UCexample",
+      "channel_title": "Example Artist - Topic"
+    }
+  ]
+}

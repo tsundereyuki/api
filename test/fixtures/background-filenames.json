@@ -1,0 +1,87 @@
+{
+  "valid": [
+    {
+      "name": "plain",
+      "song": "Example Song",
+      "artist": "Example Artist",
+      "expected": "Example Song - Example Artist.webm"
+    },
+    {
+      "name": "multiple artists",
+      "song": "DAYBREAK FRONTLINE",
+      "artist": "Orangestar, MORE MORE JUMP!",
+      "expected": "DAYBREAK FRONTLINE - Orangestar, MORE MORE JUMP!.webm"
+    },
+    {
+      "name": "slash in artist",
+      "song": "Example",
+      "artist": "Leo/need",
+      "expected": "Example - Leo\u29f8need.webm"
+    },
+    {
+      "name": "japanese",
+      "song": "\u547d\u306b\u5acc\u308f\u308c\u3066\u3044\u308b\u3002",
+      "artist": "25\u6642\u3001\u30ca\u30a4\u30c8\u30b3\u30fc\u30c9\u3067\u3002",
+      "expected": "\u547d\u306b\u5acc\u308f\u308c\u3066\u3044\u308b\u3002 - 25\u6642\u3001\u30ca\u30a4\u30c8\u30b3\u30fc\u30c9\u3067\u3002.webm"
+    },
+    {
+      "name": "invalid characters",
+      "song": "What? \"Why\": <A|B>*",
+      "artist": "C\\D",
+      "expected": "What\uff1f \uff02Why\uff02\uff1a \uff1cA\uff5cB\uff1e\uff0a - C\u29f9D.webm"
+    },
+    {
+      "name": "whitespace",
+      "song": "  Hello \t  World\u3000 ",
+      "artist": "Artist\u00a0Name",
+      "expected": "Hello World - Artist Name.webm"
+    },
+    {
+      "name": "path traversal",
+      "song": "../../etc/passwd",
+      "artist": "..",
+      "expected": "..\u29f8..\u29f8etc\u29f8passwd - ...webm"
+    },
+    {
+      "name": "unicode NFC",
+      "song": "Cafe\u0301",
+      "artist": "Bjo\u0308rk",
+      "expected": "Caf\u00e9 - Bj\u00f6rk.webm"
+    },
+    {
+      "name": "control characters",
+      "song": "A\u0000B\nC",
+      "artist": "D\u007fE",
+      "expected": "A B C - D E.webm"
+    },
+    {
+      "name": "punctuation kept",
+      "song": "Hello, World! (feat. X) [Remix] #1 & more",
+      "artist": "25-ji, Nightcord de.",
+      "expected": "Hello, World! (feat. X) [Remix] #1 & more - 25-ji, Nightcord de..webm"
+    },
+    {
+      "name": "long names truncated to 240 bytes",
+      "song": "\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042",
+      "artist": "X",
+      "expected": "\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042.webm"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "empty song",
+      "song": "",
+      "artist": "A"
+    },
+    {
+      "name": "blank artist",
+      "song": "S",
+      "artist": "   "
+    },
+    {
+      "name": "only control characters",
+      "song": "\u0000\u0001",
+      "artist": "A"
+    }
+  ]
+}

@@ -147,3 +147,61 @@ plain: |                              # optional plain-text copy
 ```
 
 Leave out `start_ms` for unsynced lyrics. Several songs can share a file when separated by `---`. New files are picked up within a minute.
+
+## Background videos
+
+WebM background videos for songs, downloaded by the background downloader (`src/lib/bgdl/`) and served by the API.
+
+```text
+data/                                  (BACKGROUND_DATA_DIR, default ./data)
+├── background_use.json                the selected background (BACKGROUND_USE_FILE overrides)
+├── Normal Song - Artist.webm
+└── pjsk/
+    ├── 2dmv/Song Name - Artist.webm
+    └── 3dmv/Song Name - Artist.webm
+```
+
+### `GET /v3/background`
+
+Streams a background as `video/webm` with `Content-Disposition: inline`, so it plays in a `<video>` tag.
+
+- `/v3/background?songName=Example&artist=Artist`
+- `/v3/background?songName=Example&artist=Leo%2Fneed&pjsk=2dmv`
+- `/v3/background?songName=Example&artist=Leo%2Fneed&pjsk=3dmv`
+
+`songName` is the exact Spotify title and `artist` the Spotify artists joined with `", "` (for example `Orangestar, MORE MORE JUMP!`). `pjsk` is `2dmv`, `3dmv`, or left out; anything else is a 400. Range requests (seeking) get `206 Partial Content`; `ETag` and `Last-Modified` allow cheap revalidation, and `Cache-Control: max-age=60, must-revalidate` means a replaced file is picked up within a minute. A background that has not been downloaded is a 404. Only files inside the data folder are served: the query is turned into a file name (never a path), and symlinks out of the folder are refused.
+
+**File names.** `{song} - {artist}.webm`, after Unicode NFC normalization; control characters become spaces and runs of whitespace one space; `/ \ : * ? " < > |` become the full-width look-alikes yt-dlp uses (`Leo/need` → `Leo⧸need`); names are cut to 240 UTF-8 bytes. Japanese and other scripts, and all other punctuation, are kept. The API and the downloader share one implementation, `src/lib/backgrounds.ts`, checked against `test/fixtures/background-filenames.json`.
+
+### `GET /v3/usebg`
+
+Returns `background_use.json`, read from disk on every request (no caching, `Cache-Control: no-store`), so edits show up immediately without a restart:
+
+```json
+{ "song": "DAYBREAK FRONTLINE", "artists": "Orangestar, MORE MORE JUMP!", "pjsk_mvtype": "2dmv" }
+```
+
+`pjsk_mvtype` is `2dmv`, `3dmv`, or `""`/`null` for a normal song. Empty `song` and `artists` mean nothing is selected. Load the video with `/v3/background?songName={song}&artist={artists}&pjsk={pjsk_mvtype}`. A missing file is a 404; a malformed or invalid file (for example one caught mid-edit) is a 503 with no stale data. The downloader replaces the file atomically, so it is never seen half-written.
+
+### Downloader
+
+TypeScript, in `src/lib/bgdl/`. It runs the [yt-dlp](https://github.com/yt-dlp/yt-dlp) binary for the download itself, with FFmpeg and Deno (yt-dlp needs a JavaScript runtime for YouTube); the Docker image includes all three.
+
+```sh
+bun run download-bg                      # once, for the track playing now
+bun run download-bg --watch 15 -v        # keep following Spotify
+bun run download-bg --dry-run            # search only
+```
+
+Or set `BACKGROUND_DOWNLOADER_WATCH=15` and the API runs it in the same process. It uses the API's Spotify login (`SPOTIFY_REFRESH_TOKEN` or the token saved in Redis by `/v2/spotify/login`) and needs `YOUTUBE_API_KEY`. `YT_DLP_PATH` points at yt-dlp when it is not on `PATH`.
+
+1. Reads the track **playing now** from `/me/player/currently-playing`. Only the response's own `item` is used, never recently played history or other titles in the JSON. If nothing is playing, playback is paused (unless `--allow-paused`), or it is an episode or ad, it stops without downloading. The title and artists are logged before any search.
+2. **Project SEKAI songs** (a unit such as Leo/need or MORE MORE JUMP!, or a unit character, is credited) are searched on the official channels in `config/official_channels.json` (plus `PJSK_OFFICIAL_CHANNEL_IDS`). Feature credits like `(feat. Hoshino Ichika & Tenma Saki)` are removed from the search title. The **2DMV** comes first: an upload marked 2DMV, or else the first matching upload with no MV marker (some 2DMVs, such as DAYBREAK FRONTLINE's, have none). Then the **3DMV**, which must be marked 3DMV. Fan uploads are ignored because the channel ID must be on the list.
+3. **Other songs**: the first result whose title contains the song title and that credits one of the artists in its title or channel.
+4. Every result must contain the song's title. Candidates are the Spotify title, the Japanese and English titles Spotify gives for the same track, and `config/title_aliases.json`. Covers, live versions, shorts, remixes and trailers are skipped. If nothing matches, nothing is downloaded: it never falls back to another song.
+5. Downloads WebM (VP9 + Opus preferred, other WebM streams next, FFmpeg conversion as a last resort, at most `BACKGROUND_MAX_HEIGHT`, default 1080) into a staging folder, then moves it into place. Existing files, including old `.mp4`s, are never touched or re-downloaded.
+6. Updates `background_use.json` only when the chosen file exists and the same track is still playing. For Project SEKAI it picks `PJSK_PREFERRED_MV` (default `2dmv`) and falls back to the other type. The file is written atomically and left alone when unchanged.
+
+### Logging
+
+Every request is logged with method, path, query, status and duration; secret-looking query values (`code`, `token`, `key`, `secret`…) are replaced with `[redacted]` and no headers except `Range` are logged. Set `VERBOSE_LOGGING=true` (or `LOG_LEVEL=debug`) for details: background lookups, Range handling, `background_use.json` reads and Spotify API calls. Warnings and errors are always shown. The downloader logs through the same logger (`-v` also enables debug).

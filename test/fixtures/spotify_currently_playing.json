@@ -1,0 +1,251 @@
+{
+  "hated_by_life_itself": {
+    "timestamp": 1765860000000,
+    "progress_ms": 42000,
+    "is_playing": true,
+    "currently_playing_type": "track",
+    "context": {
+      "type": "playlist",
+      "uri": "spotify:playlist:x",
+      "external_urls": {
+        "spotify": "https://open.spotify.com/playlist/x"
+      }
+    },
+    "item": {
+      "type": "track",
+      "id": "7hatedByLifeItself",
+      "name": "Hated by Life Itself",
+      "is_local": false,
+      "duration_ms": 220000,
+      "album": {
+        "name": "Lost Umbrella / Hated by Life Itself",
+        "artists": [
+          {
+            "name": "25-ji, Nightcord de."
+          },
+          {
+            "name": "Hatsune Miku"
+          }
+        ],
+        "images": [],
+        "tracks": {
+          "items": [
+            {
+              "name": "Lost Umbrella",
+              "artists": [
+                {
+                  "name": "25-ji, Nightcord de."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "artists": [
+        {
+          "type": "artist",
+          "name": "25-ji, Nightcord de.",
+          "id": "a0"
+        },
+        {
+          "type": "artist",
+          "name": "Hatsune Miku",
+          "id": "a1"
+        }
+      ]
+    }
+  },
+  "lost_umbrella": {
+    "timestamp": 1765860000000,
+    "progress_ms": 42000,
+    "is_playing": true,
+    "currently_playing_type": "track",
+    "context": {
+      "type": "playlist",
+      "uri": "spotify:playlist:x",
+      "external_urls": {
+        "spotify": "https://open.spotify.com/playlist/x"
+      }
+    },
+    "item": {
+      "type": "track",
+      "id": "7lostUmbrella",
+      "name": "Lost Umbrella",
+      "is_local": false,
+      "duration_ms": 220000,
+      "album": {
+        "name": "Album",
+        "artists": [
+          {
+            "name": "25-ji, Nightcord de."
+          },
+          {
+            "name": "Hatsune Miku"
+          }
+        ],
+        "images": []
+      },
+      "artists": [
+        {
+          "type": "artist",
+          "name": "25-ji, Nightcord de.",
+          "id": "a0"
+        },
+        {
+          "type": "artist",
+          "name": "Hatsune Miku",
+          "id": "a1"
+        }
+      ]
+    }
+  },
+  "daybreak_frontline": {
+    "timestamp": 1765860000000,
+    "progress_ms": 42000,
+    "is_playing": true,
+    "currently_playing_type": "track",
+    "context": {
+      "type": "playlist",
+      "uri": "spotify:playlist:x",
+      "external_urls": {
+        "spotify": "https://open.spotify.com/playlist/x"
+      }
+    },
+    "item": {
+      "type": "track",
+      "id": "7daybreakFrontline",
+      "name": "DAYBREAK FRONTLINE (feat. Hoshino Ichika & Tenma Saki)",
+      "is_local": false,
+      "duration_ms": 220000,
+      "album": {
+        "name": "Album",
+        "artists": [
+          {
+            "name": "Orangestar"
+          },
+          {
+            "name": "MORE MORE JUMP!"
+          }
+        ],
+        "images": []
+      },
+      "artists": [
+        {
+          "type": "artist",
+          "name": "Orangestar",
+          "id": "a0"
+        },
+        {
+          "type": "artist",
+          "name": "MORE MORE JUMP!",
+          "id": "a1"
+        }
+      ]
+    }
+  },
+  "normal_song": {
+    "timestamp": 1765860000000,
+    "progress_ms": 42000,
+    "is_playing": true,
+    "currently_playing_type": "track",
+    "context": {
+      "type": "playlist",
+      "uri": "spotify:playlist:x",
+      "external_urls": {
+        "spotify": "https://open.spotify.com/playlist/x"
+      }
+    },
+    "item": {
+      "type": "track",
+      "id": "7normal",
+      "name": "Example Song",
+      "is_local": false,
+      "duration_ms": 220000,
+      "album": {
+        "name": "Album",
+        "artists": [
+          {
+            "name": "Example Artist"
+          }
+        ],
+        "images": []
+      },
+      "artists": [
+        {
+          "type": "artist",
+          "name": "Example Artist",
+          "id": "a0"
+        }
+      ]
+    }
+  },
+  "paused": {
+    "timestamp": 1765860000000,
+    "progress_ms": 42000,
+    "is_playing": false,
+    "currently_playing_type": "track",
+    "context": {
+      "type": "playlist",
+      "uri": "spotify:playlist:x",
+      "external_urls": {
+        "spotify": "https://open.spotify.com/playlist/x"
+      }
+    },
+    "item": {
+      "type": "track",
+      "id": "7paused",
+      "name": "Hated by Life Itself",
+      "is_local": false,
+      "duration_ms": 220000,
+      "album": {
+        "name": "Album",
+        "artists": [
+          {
+            "name": "25-ji, Nightcord de."
+          }
+        ],
+        "images": []
+      },
+      "artists": [
+        {
+          "type": "artist",
+          "name": "25-ji, Nightcord de.",
+          "id": "a0"
+        }
+      ]
+    }
+  },
+  "episode": {
+    "is_playing": true,
+    "currently_playing_type": "episode",
+    "item": null
+  },
+  "ad": {
+    "is_playing": true,
+    "currently_playing_type": "ad",
+    "item": null
+  },
+  "no_item": {
+    "is_playing": true,
+    "currently_playing_type": "track",
+    "item": null,
+    "context": {
+      "type": "album",
+      "name": "Lost Umbrella"
+    }
+  },
+  "unknown_type": {
+    "is_playing": true,
+    "currently_playing_type": "unknown",
+    "item": {
+      "type": "track",
+      "id": "x",
+      "name": "Lost Umbrella",
+      "artists": [
+        {
+          "name": "A"
+        }
+      ]
+    }
+  }
+}
