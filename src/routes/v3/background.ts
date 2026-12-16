@@ -181,10 +181,12 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
     "/usebg",
     async () => {
       const [result, auto] = await Promise.all([readBackgroundUse(), readBackgroundUse(getBackgroundAutoFile())])
-      // Your background_use.json wins while it is for the song the downloader last picked
-      // (or there is no automatic pick); otherwise the automatic pick for the current song.
-      const pick =
-        auto.ok && (!result.ok ? result.reason === "missing" : result.data.song !== auto.data.song || result.data.artists !== auto.data.artists)
+      // background_use.json holds one entry or a list, one per song. Use your entry for the song
+      // the downloader last picked (the one playing); for any other song, the automatic pick.
+      const yours = result.ok && auto.ok ? result.entries.find((e) => e.song === auto.data.song && e.artists === auto.data.artists) : undefined
+      const pick: typeof result = yours
+        ? { ok: true, data: yours, entries: [yours] }
+        : auto.ok && (result.ok || result.reason === "missing")
           ? auto
           : result
       if (!pick.ok) {
@@ -202,7 +204,9 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
       detail: {
         summary: "Selected background",
         description:
-          "Returns `background_use.json`, read fresh on every request: `{ song, artists, pjsk_mvtype, offset }`. " +
+          "Returns the selection for the song playing, read fresh on every request: `{ song, artists, pjsk_mvtype, offset }`. " +
+          "`background_use.json` may hold one such object or a list of them (one per song); the entry for the playing song is used, " +
+          "otherwise the downloader's automatic pick. " +
           "`offset` is the number of seconds to skip at the start of the video (for example an intro), 0 when not set. " +
           "`pjsk_mvtype` is `2dmv`, `3dmv`, or empty/null for a normal song. Empty `song` and `artists` mean nothing is selected. " +
           "Fetch the video with `/v3/background?songName={song}&artist={artists}&pjsk={pjsk_mvtype}`. " +

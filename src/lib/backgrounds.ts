@@ -230,7 +230,7 @@ export interface BackgroundUse {
 export const MAX_OFFSET_SECONDS = 3600
 
 export type BackgroundUseResult =
-  | { ok: true; data: BackgroundUse }
+  | { ok: true; data: BackgroundUse; entries: BackgroundUse[] }
   | { ok: false; reason: "missing" | "unreadable" | "malformed" | "invalid"; detail: string }
 
 /** Validates parsed JSON. Returns an error message, or null when valid. */
@@ -270,18 +270,22 @@ async function readOnce(file: string): Promise<BackgroundUseResult> {
   } catch (err: any) {
     return { ok: false, reason: "malformed", detail: err?.message || "invalid JSON" }
   }
-  const problem = validateBackgroundUse(parsed)
-  if (problem) return { ok: false, reason: "invalid", detail: problem }
-  const v = parsed as Record<string, unknown>
-  return {
-    ok: true,
-    data: {
+  // One object, or a list of them: one entry per song.
+  const items = Array.isArray(parsed) ? parsed : [parsed]
+  if (items.length === 0) return { ok: false, reason: "invalid", detail: "the list is empty" }
+  const entries: BackgroundUse[] = []
+  for (const [index, item] of items.entries()) {
+    const problem = validateBackgroundUse(item)
+    if (problem) return { ok: false, reason: "invalid", detail: Array.isArray(parsed) ? `entry ${index + 1}: ${problem}` : problem }
+    const v = item as Record<string, unknown>
+    entries.push({
       song: v.song as string,
       artists: v.artists as string,
       pjsk_mvtype: (v.pjsk_mvtype ?? null) as BackgroundUse["pjsk_mvtype"],
       offset: (v.offset as number | null | undefined) ?? 0,
-    },
+    })
   }
+  return { ok: true, data: entries[0]!, entries }
 }
 
 /**
