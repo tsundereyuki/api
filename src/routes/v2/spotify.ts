@@ -1,5 +1,6 @@
 import { Elysia, redirect, t } from "elysia"
 import { SpotifyStatusStream } from "../../lib/spotify-status-stream"
+import { backgroundsVersion, stopBackgroundScan } from "../../lib/background-scan"
 import type { SpotifyCurrentlyPlaying } from "../../types/spotify"
 import {
   SpotifyApiError,
@@ -45,7 +46,8 @@ export function createSpotifyWebSocketRoute(
 ) {
   const stream = new SpotifyStatusStream(async () => {
     try {
-      return { success: true, data: await readStatus() }
+      // backgroundsVersion changes when the once-a-minute check finds new background files.
+      return { success: true, data: { ...(await readStatus()), backgroundsVersion: backgroundsVersion() } }
     } catch (err) {
       return { ...handleError(err, {}), success: false }
     }
@@ -65,7 +67,7 @@ export function createSpotifyWebSocketRoute(
         "the connection stays open and retries automatically. No client messages are required. Requires the Bun server.",
       ),
     })
-    .onStop(() => { stream.stop() })
+    .onStop(() => { stream.stop(); stopBackgroundScan() })
 }
 
 export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })

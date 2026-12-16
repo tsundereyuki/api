@@ -178,10 +178,10 @@ Streams a background as `video/webm` with `Content-Disposition: inline`, so it p
 Returns `background_use.json`, read from disk on every request (no caching, `Cache-Control: no-store`), so edits show up immediately without a restart:
 
 ```json
-{ "song": "DAYBREAK FRONTLINE", "artists": "Orangestar, MORE MORE JUMP!", "pjsk_mvtype": "2dmv" }
+{ "song": "DAYBREAK FRONTLINE", "artists": "Orangestar, MORE MORE JUMP!", "pjsk_mvtype": "2dmv", "offset": 3 }
 ```
 
-`pjsk_mvtype` is `2dmv`, `3dmv`, or `""`/`null` for a normal song. Empty `song` and `artists` mean nothing is selected. Load the video with `/v3/background?songName={song}&artist={artists}&pjsk={pjsk_mvtype}`. A missing file is a 404; a malformed or invalid file (for example one caught mid-edit) is a 503 with no stale data. The downloader replaces the file atomically, so it is never seen half-written.
+`offset` (optional, seconds, 0–3600) skips the start of the video, for example an intro; clients start playback there and loop back to it. It is returned as `0` when not set, and kept while the downloader selects the same song again. `pjsk_mvtype` is `2dmv`, `3dmv`, or `""`/`null` for a normal song. Empty `song` and `artists` mean nothing is selected. Load the video with `/v3/background?songName={song}&artist={artists}&pjsk={pjsk_mvtype}`. A missing file is a 404; a malformed or invalid file (for example one caught mid-edit) is a 503 with no stale data. The downloader replaces the file atomically, so it is never seen half-written.
 
 ### Downloader
 

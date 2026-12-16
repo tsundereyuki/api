@@ -33,7 +33,13 @@ export async function readSelection(file: string): Promise<Partial<BackgroundUse
 export async function writeSelection(file: string, input: Selection): Promise<boolean> {
   const selection = buildSelection(input.song, input.artists, input.pjsk_mvtype)
   const current = await readSelection(file)
-  if (current && JSON.stringify(current) === JSON.stringify(selection)) {
+  // A hand-set offset belongs to its song: it stays while that song is selected.
+  if (
+    current &&
+    current.song === selection.song &&
+    current.artists === selection.artists &&
+    (current.pjsk_mvtype ?? "") === selection.pjsk_mvtype
+  ) {
     log.info("background_use.json already has this selection; not rewriting", { song: selection.song })
     return false
   }

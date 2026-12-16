@@ -166,7 +166,12 @@ export interface BackgroundUse {
   song: string
   artists: string
   pjsk_mvtype: PjskMvType | "" | null
+  /** Seconds to skip at the start of the video (e.g. an intro); 0 when not set. */
+  offset: number
 }
+
+/** Longest accepted offset, in seconds. */
+export const MAX_OFFSET_SECONDS = 3600
 
 export type BackgroundUseResult =
   | { ok: true; data: BackgroundUse }
@@ -180,6 +185,12 @@ export function validateBackgroundUse(value: unknown): string | null {
   if (typeof v.artists !== "string") return "'artists' must be a string"
   if (!(v.pjsk_mvtype === undefined || v.pjsk_mvtype === null || v.pjsk_mvtype === "" || v.pjsk_mvtype === "2dmv" || v.pjsk_mvtype === "3dmv")) {
     return "'pjsk_mvtype' must be \"2dmv\", \"3dmv\", \"\" or null"
+  }
+  if (
+    !(v.offset === undefined || v.offset === null) &&
+    (typeof v.offset !== "number" || !Number.isFinite(v.offset) || v.offset < 0 || v.offset > MAX_OFFSET_SECONDS)
+  ) {
+    return `'offset' must be a number of seconds from 0 to ${MAX_OFFSET_SECONDS}`
   }
   const hasSong = v.song.trim() !== ""
   const hasArtists = v.artists.trim() !== ""
@@ -212,6 +223,7 @@ async function readOnce(file: string): Promise<BackgroundUseResult> {
       song: v.song as string,
       artists: v.artists as string,
       pjsk_mvtype: (v.pjsk_mvtype ?? null) as BackgroundUse["pjsk_mvtype"],
+      offset: (v.offset as number | null | undefined) ?? 0,
     },
   }
 }
