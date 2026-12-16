@@ -46,8 +46,23 @@ function scriptsCompatible(a: LyricsScript, b: LyricsScript): boolean {
   return a === b || (CJK.has(a) && CJK.has(b))
 }
 
+/**
+ * False when the synced and plain lyrics are in different scripts, e.g. a Thai
+ * song whose synced lyrics were uploaded from its Japanese version.
+ */
+export function lyricsConsistent(record: Pick<LrclibRecord, "plainLyrics" | "syncedLyrics">): boolean {
+  if (!record.syncedLyrics || !record.plainLyrics) return true
+  const synced = detectScript(record.syncedLyrics.replace(/\[[^\]]*\]/g, ""))
+  const plain = detectScript(record.plainLyrics)
+  return scriptsCompatible(synced, plain)
+}
+
 function score(record: LrclibRecord, query: LyricsQuery): number {
   let s = 0
+  if (!lyricsConsistent(record)) s -= 8
+  // An instrumental/karaoke upload of a vocal track is a different recording.
+  const variant = /instrumental|karaoke|off ?vocal|inst\.?\)/i
+  if (variant.test(record.trackName) && !variant.test(query.songName)) s -= 3
   const expected = queryScripts(query)
   const lyrics = record.syncedLyrics || record.plainLyrics
   if (expected.length && lyrics) {
@@ -101,6 +116,8 @@ export const lrclibProvider: LyricsProvider = async (query) => {
   }
 
   if (!record) return null
+  // Synced lyrics that contradict the plain ones are not trusted; keep the plain text.
+  if (!lyricsConsistent(record)) record = { ...record, syncedLyrics: null, lyricsfile: null, hasWordSync: false }
 
   const track = {
     title: record.trackName,

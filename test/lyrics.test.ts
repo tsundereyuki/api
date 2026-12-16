@@ -217,6 +217,34 @@ describe("GET /v3/lyrics", () => {
     expect((await res.json()).error).toContain("genius")
   })
 
+  it("skips an LRCLIB upload whose synced lyrics are in a different script than its plain lyrics", async () => {
+    const bad = {
+      id: 1,
+      trackName: "Hug me",
+      artistName: "Karu",
+      albumName: "Hug me",
+      duration: 225,
+      instrumental: false,
+      plainLyrics: "น้องมีฮัก Hug Me หน่อย",
+      syncedLyrics: "[00:01.11] ラブなんです ハグして",
+    }
+    const good = { ...bad, id: 2, artistName: "Karu, Algorhythm Project", syncedLyrics: "[00:00.69] น้องมีฮัก hug me หน่อย" }
+    globalThis.fetch = (async (url: string | URL | Request) =>
+      String(url).includes("/get") ? Response.json(bad) : Response.json([bad, good])) as typeof fetch
+
+    const json = await (await get("/v3/lyrics?songName=Hug%20me&artist=Karu&duration=225&provider=lrclib")).json()
+    expect(json.data.source).toContain("/get/2")
+    expect(json.data.lines[0].text).toBe("น้องมีฮัก hug me หน่อย")
+
+    // With only the bad upload, its plain Thai lyrics are used instead of the Japanese synced ones.
+    clearLyricsCache()
+    globalThis.fetch = (async (url: string | URL | Request) =>
+      String(url).includes("/get") ? Response.json(bad) : Response.json([bad])) as typeof fetch
+    const only = await (await get("/v3/lyrics?songName=Hug%20me&artist=Karu&duration=225&provider=lrclib")).json()
+    expect(only.data.synced).toBe(false)
+    expect(only.data.lines[0].text).toBe("น้องมีฮัก Hug Me หน่อย")
+  })
+
   it("returns synced lyrics from LRCLIB for a Japanese title", async () => {
     const urls: string[] = []
     globalThis.fetch = (async (url: string | URL | Request) => {
