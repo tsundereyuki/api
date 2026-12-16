@@ -1,11 +1,11 @@
 import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
-import { BACKGROUND_EXTENSION, PJSK_MV_TYPES, backgroundDir, getBackgroundDataDir } from "./backgrounds"
+import { SERVED_EXTENSIONS, PJSK_MV_TYPES, backgroundDir, getBackgroundDataDir } from "./backgrounds"
 import { createLogger } from "./logger"
 
 /**
  * Checks the background data folder once a minute and keeps a short fingerprint of the
- * finished .webm files in it. The fingerprint changes whenever a video is added, replaced
+ * finished .webm and .mp4 files in it. The fingerprint changes whenever a video is added, replaced
  * or removed; the Spotify WebSocket sends it along so clients that got a 404 for a song
  * know when to ask again, without polling /v3/background themselves.
  */
@@ -22,7 +22,7 @@ async function listVideos(dir: string): Promise<string[]> {
   const names = await readdir(dir).catch(() => [] as string[])
   const out: string[] = []
   for (const name of names) {
-    if (!name.endsWith(BACKGROUND_EXTENSION)) continue
+    if (!SERVED_EXTENSIONS.some((ext) => name.endsWith(ext))) continue
     const info = await stat(join(dir, name)).catch(() => null)
     if (info?.isFile() && info.size > 0) out.push(`${name}\u0000${info.size}\u0000${Math.floor(info.mtimeMs)}`)
   }

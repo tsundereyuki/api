@@ -171,7 +171,7 @@ Streams a background as `video/webm` with `Content-Disposition: inline`, so it p
 
 `songName` is the exact Spotify title and `artist` the Spotify artists joined with `", "` (for example `Orangestar, MORE MORE JUMP!`). `pjsk` is `2dmv`, `3dmv`, or left out; anything else is a 400. Range requests (seeking) get `206 Partial Content`; `ETag` and `Last-Modified` allow cheap revalidation, and `Cache-Control: max-age=60, must-revalidate` means a replaced file is picked up within a minute. A background that has not been downloaded is a 404. Only files inside the data folder are served: the query is turned into a file name (never a path), and symlinks out of the folder are refused.
 
-**File names.** `{song} - {artist}.webm`, after Unicode NFC normalization; control characters become spaces and runs of whitespace one space; `/ \ : * ? " < > |` become the full-width look-alikes yt-dlp uses (`Leo/need` → `Leo⧸need`); names are cut to 240 UTF-8 bytes. Japanese and other scripts, and all other punctuation, are kept. The API and the downloader share one implementation, `src/lib/backgrounds.ts`, checked against `test/fixtures/background-filenames.json`.
+**File names.** `{song} - {artist}.webm` (an `.mp4` with the same name is served as `video/mp4` when there is no `.webm`), after Unicode NFC normalization; control characters become spaces and runs of whitespace one space; `/ \ : * ? " < > |` become the full-width look-alikes yt-dlp uses (`Leo/need` → `Leo⧸need`); names are cut to 240 UTF-8 bytes. Japanese and other scripts, and all other punctuation, are kept. The API and the downloader share one implementation, `src/lib/backgrounds.ts`, checked against `test/fixtures/background-filenames.json`.
 
 ### `GET /v3/usebg`
 

@@ -46,6 +46,9 @@ beforeAll(() => {
   put("pjsk/3dmv/DAYBREAK FRONTLINE - Orangestar, MORE MORE JUMP!.webm", "3dmv!")
   put("pjsk/2dmv/命に嫌われている。 - 25時、ナイトコードで。, Leo⧸need.webm", "jp")
   put("Empty - File.webm", "")
+  put("pjsk/2dmv/DAYBREAK FRONTLINE - Vivid BAD SQUAD.mp4", "mp4")
+  put("Both - Types.webm", "webm")
+  put("Both - Types.mp4", "mp4")
   symlinkSync(join(outside, "secret.webm"), join(dataDir, "Link - Out.webm"))
 })
 
@@ -108,6 +111,14 @@ describe("GET /v3/background", () => {
     expect([three.status, await three.text()]).toEqual([200, "3dmv!"])
     const none = await get(bgUrl("DAYBREAK FRONTLINE", "Orangestar, MORE MORE JUMP!"))
     expect(none.status).toBe(404)
+  })
+
+  it("serves an .mp4 as video/mp4 when there is no .webm", async () => {
+    const res = await get(bgUrl("DAYBREAK FRONTLINE", "Vivid BAD SQUAD", "2dmv"))
+    expect([res.status, await res.text()]).toEqual([200, "mp4"])
+    expect(res.headers.get("content-type")).toBe("video/mp4")
+    const both = await get(bgUrl("Both", "Types"))
+    expect([await both.text(), both.headers.get("content-type")]).toEqual(["webm", "video/webm"])
   })
 
   it("handles Japanese, punctuation and a slash in the artist", async () => {

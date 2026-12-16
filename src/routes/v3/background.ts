@@ -72,7 +72,7 @@ function serveFile(request: Request, file: BackgroundFile, headOnly: boolean): R
   const lastModified = new Date(Math.floor(file.mtimeMs / 1000) * 1000).toUTCString()
   const base: Record<string, string> = {
     ...CORS_HEADERS,
-    "content-type": "video/webm",
+    "content-type": file.contentType,
     "content-disposition": contentDisposition(file.name),
     "accept-ranges": "bytes",
     "cache-control": VIDEO_CACHE_CONTROL,
@@ -165,8 +165,8 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
     detail: {
       summary: "Background video",
       description:
-        "Streams the downloaded WebM background for a song (`video/webm`, inline). Supports HTTP Range requests for seeking, " +
-        "and ETag / Last-Modified revalidation. Files live in `data/{song} - {artist}.webm`, or `data/pjsk/{2dmv|3dmv}/…` " +
+        "Streams the background for a song inline: the downloaded WebM (`video/webm`), or an MP4 (`video/mp4`) when there is no WebM. Supports HTTP Range requests for seeking, " +
+        "and ETag / Last-Modified revalidation. Files live in `data/{song} - {artist}.webm` (or `.mp4`), or `data/pjsk/{2dmv|3dmv}/…` " +
         "with `pjsk`. Returns 404 when the background has not been downloaded.",
       tags: ["Background"],
     },
