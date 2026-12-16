@@ -75,11 +75,11 @@ export async function getCurrentTrack(requirePlaying = true): Promise<CurrentTra
   return parseCurrentlyPlaying(status, data, requirePlaying)
 }
 
-/** The track's Japanese and English titles, used only as extra match candidates. */
+/** The track's Japanese, Thai and English titles, used as extra queries and match candidates. */
 export async function localizedTitles(trackId: string): Promise<string[]> {
   const titles: string[] = []
   if (!trackId) return titles
-  for (const lang of ["ja", "en"]) {
+  for (const lang of ["ja", "th", "en"]) {
     try {
       const { status, data } = await fetchSpotifyApi(`/tracks/${encodeURIComponent(trackId)}`, false, { "Accept-Language": lang })
       if (status === 200 && data?.id === trackId && typeof data.name === "string" && !titles.includes(data.name)) titles.push(data.name)

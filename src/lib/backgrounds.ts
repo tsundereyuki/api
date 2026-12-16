@@ -1,4 +1,4 @@
-import { readFile, realpath, stat } from "node:fs/promises"
+import { readdir, readFile, realpath, stat } from "node:fs/promises"
 import { join, resolve, sep } from "node:path"
 import { createLogger } from "./logger"
 
@@ -143,7 +143,44 @@ export async function findBackground(song: string, artist: string, pjsk: PjskMvT
     const found = await findFile(webm.slice(0, -BACKGROUND_EXTENSION.length) + ext, dataDir, SERVED_BACKGROUND_TYPES[ext])
     if (found) return found
   }
+  const loose = await findLooseMatch(song, artist, pjsk, dataDir)
+  if (loose) return loose
   log.info("Background not found", { song, artist, pjsk: pjsk ?? "none", file: webm.slice(webm.lastIndexOf(sep) + 1) })
+  return null
+}
+
+/** A file stem compared without slashes, case or spacing: "D⧸N⧸A - X" and "DNA - x" are equal. */
+export function looseStem(stem: string): string {
+  return stem
+    .normalize("NFKC")
+    .replace(/[/\\\u29f8\u29f9\uff0f\uff3c]/gu, "")
+    .toLowerCase()
+    .replace(/\s+/gu, " ")
+    .trim()
+}
+
+/**
+ * Callers may drop slashes from a title ("D/N/A" sent as "DNA"), while the file keeps them
+ * as "⧸". When the exact name is missing, look for a file whose stem matches loosely.
+ */
+async function findLooseMatch(song: string, artist: string, pjsk: PjskMvType | null, dataDir: string): Promise<BackgroundFile | null> {
+  let wanted: string
+  try {
+    wanted = looseStem(backgroundStem(song, artist))
+  } catch {
+    return null
+  }
+  const dir = resolve(backgroundDir(pjsk, dataDir))
+  const names = await readdir(dir).catch(() => [] as string[])
+  for (const ext of SERVED_EXTENSIONS) {
+    const name = names.find((n) => n.endsWith(ext) && looseStem(n.slice(0, -ext.length)) === wanted)
+    if (!name) continue
+    const found = await findFile(join(dir, name), dataDir, SERVED_BACKGROUND_TYPES[ext])
+    if (found) {
+      log.info("Background found by loose name match", { song, artist, file: name })
+      return found
+    }
+  }
   return null
 }
 

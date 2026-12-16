@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import app from "../src/index"
-import { BackgroundNameError, backgroundFileName, backgroundPath, validateBackgroundUse } from "../src/lib/backgrounds"
+import { BackgroundNameError, backgroundFileName, backgroundPath, findBackground, looseStem, validateBackgroundUse } from "../src/lib/backgrounds"
 import { redact } from "../src/lib/logger"
 import { safeQuery } from "../src/lib/request-logger"
 import { parseRange } from "../src/routes/v3/background"
@@ -47,6 +47,8 @@ beforeAll(() => {
   put("pjsk/2dmv/命に嫌われている。 - 25時、ナイトコードで。, Leo⧸need.webm", "jp")
   put("Empty - File.webm", "")
   put("pjsk/2dmv/DAYBREAK FRONTLINE - Vivid BAD SQUAD.mp4", "mp4")
+  put("D⧸N⧸A - Slash Artist.webm", "dna")
+  put("ทดสอบ - ศิลปิน.webm", "thai")
   put("Both - Types.webm", "webm")
   put("Both - Types.mp4", "mp4")
   symlinkSync(join(outside, "secret.webm"), join(dataDir, "Link - Out.webm"))
@@ -293,5 +295,18 @@ describe("Existing endpoints", () => {
     const root = await (await get("/")).json()
     expect(root.endpoints.background.selected).toBe("/v3/usebg")
     expect(root.endpoints.lyrics).toBeTruthy()
+  })
+})
+
+describe("loose background lookup", () => {
+  it("finds a file saved with slashes when the title is requested without them", async () => {
+    expect((await findBackground("DNA", "Slash Artist", null))?.name).toBe("D⧸N⧸A - Slash Artist.webm")
+    expect((await findBackground("D/N/A", "Slash Artist", null))?.name).toBe("D⧸N⧸A - Slash Artist.webm")
+    expect(looseStem("D⧸N⧸A - X")).toBe(looseStem("dna - x"))
+  })
+
+  it("serves Thai titles", async () => {
+    expect((await findBackground("ทดสอบ", "ศิลปิน", null))?.name).toBe("ทดสอบ - ศิลปิน.webm")
+    expect(await findBackground("ทดสอบอื่น", "ศิลปิน", null)).toBeNull()
   })
 })
