@@ -6,6 +6,7 @@ import {
   findBackground,
   parsePjskType,
   readBackgroundUse,
+  getBackgroundAutoFile,
   type BackgroundFile,
   type PjskMvType,
 } from "../../lib/backgrounds"
@@ -179,14 +180,21 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
   .get(
     "/usebg",
     async () => {
-      const result = await readBackgroundUse()
-      if (!result.ok) {
+      const [result, auto] = await Promise.all([readBackgroundUse(), readBackgroundUse(getBackgroundAutoFile())])
+      // Your background_use.json wins while it is for the song the downloader last picked
+      // (or there is no automatic pick); otherwise the automatic pick for the current song.
+      const pick =
+        auto.ok && (!result.ok ? result.reason === "missing" : result.data.song !== auto.data.song || result.data.artists !== auto.data.artists)
+          ? auto
+          : result
+      if (!pick.ok) {
+        const result = pick
         if (result.reason === "missing") return jsonError(404, "No background has been selected yet")
         if (result.reason === "unreadable") return jsonError(500, "The background selection could not be read")
         // Malformed or invalid: never fall back to older data.
         return jsonError(503, "The background selection is being updated or is invalid; try again shortly")
       }
-      return new Response(JSON.stringify(result.data), {
+      return new Response(JSON.stringify(pick.data), {
         headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
       })
     },

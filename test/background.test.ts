@@ -202,7 +202,24 @@ describe("GET /v3/usebg", () => {
     renameSync(tmp, useFile())
   }
 
-  beforeEach(() => rmSync(useFile(), { force: true }))
+  const autoFile = () => join(dataDir, "background_auto.json")
+  beforeEach(() => {
+    rmSync(useFile(), { force: true })
+    rmSync(autoFile(), { force: true })
+  })
+
+  it("keeps your background_use.json for its song, and uses the automatic pick for other songs", async () => {
+    writeAtomic(JSON.stringify({ song: "Mine", artists: "Me", pjsk_mvtype: "3dmv", offset: 12 }))
+    writeFileSync(autoFile(), JSON.stringify({ song: "Mine", artists: "Me", pjsk_mvtype: "2dmv" }))
+    expect(await (await get("/v3/usebg")).json()).toEqual({ song: "Mine", artists: "Me", pjsk_mvtype: "3dmv", offset: 12 })
+    writeFileSync(autoFile(), JSON.stringify({ song: "Next", artists: "Them", pjsk_mvtype: "" }))
+    expect((await (await get("/v3/usebg")).json()).song).toBe("Next")
+    // Your file is untouched and wins again when its song comes back.
+    writeFileSync(autoFile(), JSON.stringify({ song: "Mine", artists: "Me", pjsk_mvtype: "2dmv" }))
+    expect((await (await get("/v3/usebg")).json()).offset).toBe(12)
+    rmSync(useFile())
+    expect((await (await get("/v3/usebg")).json()).pjsk_mvtype).toBe("2dmv")
+  })
 
   it("returns 404 when no file exists", async () => {
     const res = await get("/v3/usebg")

@@ -9,7 +9,8 @@ import { createLogger } from "./logger"
  *   data/{song} - {artist}.webm
  *   data/pjsk/2dmv/{song} - {artist}.webm
  *   data/pjsk/3dmv/{song} - {artist}.webm
- *   data/background_use.json         (BACKGROUND_USE_FILE overrides)
+ *   data/background_use.json         your selection, never written by the API (BACKGROUND_USE_FILE overrides)
+ *   data/background_auto.json        the downloader's selection (BACKGROUND_AUTO_FILE overrides)
  *
  * The API and the background downloader (src/lib/bgdl) both use these file-name rules,
  * checked against test/fixtures/background-filenames.json.
@@ -100,8 +101,14 @@ export function getBackgroundDataDir(): string {
   return resolve(process.env.BACKGROUND_DATA_DIR || "./data")
 }
 
+/** Your hand-written selection. The API only reads it; it is never overwritten. */
 export function getBackgroundUseFile(): string {
   return resolve(process.env.BACKGROUND_USE_FILE || join(getBackgroundDataDir(), "background_use.json"))
+}
+
+/** The downloader's automatic selection for the current song (separate, so it never replaces yours). */
+export function getBackgroundAutoFile(): string {
+  return resolve(process.env.BACKGROUND_AUTO_FILE || join(getBackgroundDataDir(), "background_auto.json"))
 }
 
 /** Directory for a background type: the data dir itself or data/pjsk/{type}. */

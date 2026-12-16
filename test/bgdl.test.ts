@@ -137,7 +137,7 @@ describe("processTrack", () => {
   let cfg: DownloaderConfig
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "bgdl-"))
-    cfg = { dataDir: root, useFile: join(root, "background_use.json"), preferredMv: "2dmv", maxHeight: 1080, officialChannels: OFFICIAL, titleAliases: {}, dryRun: false }
+    cfg = { dataDir: root, autoFile: join(root, "background_auto.json"), preferredMv: "2dmv", maxHeight: 1080, officialChannels: OFFICIAL, titleAliases: {}, dryRun: false }
   })
 
   it("Hated by Life Itself end to end: 2DMV then 3DMV, never Lost Umbrella", async () => {
@@ -149,7 +149,7 @@ describe("processTrack", () => {
     // Short queries; each MV type found with its first query.
     expect(yt.queries.map(([q]) => q)).toEqual(["Hated by Life Itself 2DMV", "Hated by Life Itself 3DMV"])
     expect(yt.queries.every(([, ch]) => ch === OFFICIAL[0])).toBe(true)
-    expect(await readSelection(cfg.useFile)).toEqual({ song: "Hated by Life Itself", artists: "25-ji, Nightcord de., Hatsune Miku", pjsk_mvtype: "2dmv" })
+    expect(await readSelection(cfg.autoFile)).toEqual({ song: "Hated by Life Itself", artists: "25-ji, Nightcord de., Hatsune Miku", pjsk_mvtype: "2dmv" })
   })
 
   it("downloads nothing when only wrong songs are found", async () => {
@@ -158,7 +158,7 @@ describe("processTrack", () => {
     const out = await processTrack(track("hated_by_life_itself"), cfg, yt.search, dl.download, HATED_ALIASES)
     expect(out.status).toBe("no_video")
     expect(dl.calls).toEqual([])
-    expect(existsSync(cfg.useFile)).toBe(false)
+    expect(existsSync(cfg.autoFile)).toBe(false)
   })
 
   it("DAYBREAK FRONTLINE: unmarked 2DMV then 3DMV; preference and fallback", async () => {
@@ -205,7 +205,7 @@ describe("processTrack", () => {
     const yt = fakeYouTube({ "Example Song Example Artist": "normal_search" })
     expect((await processTrack(track("normal_song"), cfg, yt.search, failing)).status).toBe("no_video")
     expect((await processTrack(track("normal_song"), cfg, yt.search, fakeDownload().download, [], async () => false)).status).toBe("track_changed")
-    expect(existsSync(cfg.useFile)).toBe(false)
+    expect(existsSync(cfg.autoFile)).toBe(false)
   })
 })
 

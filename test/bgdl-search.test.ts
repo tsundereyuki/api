@@ -64,7 +64,7 @@ describe("1. DAYBREAK FRONTLINE (feat. 小豆沢こはね&白石杏&東雲彰人
       return results[q] ?? []
     }
     const root = mkdtempSync(join(tmpdir(), "vbs-"))
-    const cfg: DownloaderConfig = { dataDir: root, useFile: join(root, "background_use.json"), preferredMv: "2dmv", maxHeight: 1080, officialChannels: [PJSK], titleAliases: {}, dryRun: true }
+    const cfg: DownloaderConfig = { dataDir: root, autoFile: join(root, "background_auto.json"), preferredMv: "2dmv", maxHeight: 1080, officialChannels: [PJSK], titleAliases: {}, dryRun: true }
     const out = await processTrack(spotifyTrack("vbsDaybreak", VBS_DAYBREAK, VBS), cfg, search, async (u, d) => d)
     expect(out.status).toBe("dry_run")
     expect(queries).toEqual(["DAYBREAK FRONTLINE 2DMV", "DAYBREAK FRONTLINE 3DMV"])
@@ -303,7 +303,7 @@ describe("9-12. YouTube client", () => {
 
   it("12b. processTrack reports quota_exceeded and leaves background_use.json alone", async () => {
     const root = mkdtempSync(join(tmpdir(), "quota-"))
-    const cfg: DownloaderConfig = { dataDir: root, useFile: join(root, "background_use.json"), preferredMv: "2dmv", maxHeight: 1080, officialChannels: [PJSK], titleAliases: {}, dryRun: false }
+    const cfg: DownloaderConfig = { dataDir: root, autoFile: join(root, "background_auto.json"), preferredMv: "2dmv", maxHeight: 1080, officialChannels: [PJSK], titleAliases: {}, dryRun: false }
     let calls = 0
     const search = async () => {
       calls++
@@ -312,7 +312,7 @@ describe("9-12. YouTube client", () => {
     const out = await processTrack(spotifyTrack("x", VBS_DAYBREAK, VBS), cfg, search, async (u, d) => d)
     expect(out.status).toBe("quota_exceeded")
     expect(calls).toBe(1) // the 3DMV search is skipped too
-    expect(existsSync(cfg.useFile)).toBe(false)
+    expect(existsSync(cfg.autoFile)).toBe(false)
 
     const netSearch = async () => {
       throw new YouTubeError("YouTube request failed: TypeError")
