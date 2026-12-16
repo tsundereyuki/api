@@ -208,6 +208,23 @@ describe("GET /v3/usebg", () => {
     rmSync(autoFile(), { force: true })
   })
 
+  it("accepts a list of entries and returns the one for the playing song", async () => {
+    writeAtomic(
+      JSON.stringify([
+        { song: "Masquerade", artists: "Illusion, Algorhythm Project", pjsk_mvtype: "", offset: 3 },
+        { song: "Bent", artists: "41, Kyle Richh, Jenn Carter, TaTa", pjsk_mvtype: "", offset: 13 },
+      ]),
+    )
+    writeFileSync(autoFile(), JSON.stringify({ song: "Bent", artists: "41, Kyle Richh, Jenn Carter, TaTa", pjsk_mvtype: "" }))
+    expect((await (await get("/v3/usebg")).json()).offset).toBe(13)
+    writeFileSync(autoFile(), JSON.stringify({ song: "Masquerade", artists: "Illusion, Algorhythm Project", pjsk_mvtype: "" }))
+    expect((await (await get("/v3/usebg")).json()).offset).toBe(3)
+    writeFileSync(autoFile(), JSON.stringify({ song: "Other", artists: "X", pjsk_mvtype: "2dmv" }))
+    expect(await (await get("/v3/usebg")).json()).toEqual({ song: "Other", artists: "X", pjsk_mvtype: "2dmv", offset: 0 })
+    writeAtomic(JSON.stringify([{ song: "S", artists: "A" }, { song: "", artists: 1 }]))
+    expect((await get("/v3/usebg")).status).toBe(503)
+  })
+
   it("keeps your background_use.json for its song, and uses the automatic pick for other songs", async () => {
     writeAtomic(JSON.stringify({ song: "Mine", artists: "Me", pjsk_mvtype: "3dmv", offset: 12 }))
     writeFileSync(autoFile(), JSON.stringify({ song: "Mine", artists: "Me", pjsk_mvtype: "2dmv" }))

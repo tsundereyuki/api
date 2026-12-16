@@ -154,7 +154,7 @@ WebM background videos for songs, downloaded by the background downloader (`src/
 
 ```text
 data/                                  (BACKGROUND_DATA_DIR, default ./data)
-├── background_use.json                your selection; the API never writes it (BACKGROUND_USE_FILE overrides)
+├── background_use.json                your selection (one object, or a list with one per song); the API never writes it (BACKGROUND_USE_FILE overrides)
 ├── background_auto.json               the downloader's pick for the current song (BACKGROUND_AUTO_FILE overrides)
 ├── Normal Song - Artist.webm
 └── pjsk/
