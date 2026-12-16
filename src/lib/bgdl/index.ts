@@ -7,7 +7,7 @@
  */
 import { readFile, stat } from "node:fs/promises"
 import { join, resolve } from "node:path"
-import { BackgroundNameError, PJSK_MV_TYPES, backgroundPath, getBackgroundDataDir, getBackgroundUseFile, type PjskMvType } from "../backgrounds"
+import { BackgroundNameError, PJSK_MV_TYPES, backgroundPath, getBackgroundAutoFile, getBackgroundDataDir, type PjskMvType } from "../backgrounds"
 import { createLogger } from "../logger"
 import { SpotifyApiError, SpotifyAuthError, SpotifyConfigError } from "../spotify"
 import { downloadWebm } from "./download"
@@ -23,7 +23,8 @@ export type DownloadFn = (url: string, dest: string) => Promise<string>
 
 export interface DownloaderConfig {
   dataDir: string
-  useFile: string
+  /** Where the automatic selection is written: background_auto.json, never background_use.json. */
+  autoFile: string
   preferredMv: PjskMvType
   maxHeight: number
   officialChannels: string[]
@@ -59,7 +60,7 @@ export async function loadConfig(dryRun = false): Promise<DownloaderConfig> {
   const channelsFile = resolve(process.env.PJSK_OFFICIAL_CHANNELS_FILE || join("config", "official_channels.json"))
   return {
     dataDir: getBackgroundDataDir(),
-    useFile: getBackgroundUseFile(),
+    autoFile: getBackgroundAutoFile(),
     preferredMv: preferred as PjskMvType,
     maxHeight,
     officialChannels: await loadOfficialChannels(channelsFile, !dryRun || Boolean(process.env.YOUTUBE_API_KEY)),
@@ -280,7 +281,7 @@ export async function processTrack(
     log.warn("The Spotify track changed during the download; not selecting it", { song })
     return { status: "track_changed", selection, downloaded }
   }
-  const changed = await writeSelection(cfg.useFile, selection)
+  const changed = await writeSelection(cfg.autoFile, selection)
   return { status: changed ? "selected" : "unchanged", selection, downloaded }
 }
 
