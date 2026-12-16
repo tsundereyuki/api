@@ -139,9 +139,85 @@ export interface Video {
 
 export const videoUrl = (v: Video) => `https://www.youtube.com/watch?v=${v.id}`
 
-export function titleMatches(videoTitle: string, candidates: string[]): boolean {
-  const t = normalizeForMatch(videoTitle)
-  return candidates.some((c) => contains(t, c))
+/** Words that describe the upload rather than the song; ignored when scoring titles. */
+const GENERIC_TERMS = [
+  "official music video", "official video", "official mv", "music video", "lyric video", "full version", "full ver",
+  "2dmv", "3dmv", "2d mv", "3d mv", "mv", "pv", "official", "full", "lyrics", "audio", "video", "hd", "4k",
+  "project sekai", "プロセカ", "プロジェクトセカイ", "カラフルステージ", "書き下ろし楽曲", "初音ミク", "hatsune miku",
+  "鏡音リン", "鏡音レン", "巡音ルカ", "meiko", "kaito", "sekai ver",
+].map(normalizeForMatch)
+
+/** Accept a title at this similarity or above. */
+export const MATCH_THRESHOLD = 0.8
+/** Stop searching once a result scores this high. */
+export const CONFIDENT_SCORE = 0.95
+
+const SEGMENT_SPLIT = /[【】\[\]()（）「」『』〈〉《》\/／|｜]|\s[-–—~～]\s|\s×\s/u
+const compact = (s: string) => s.replace(/ /g, "")
+
+function removeTerm(text: string, term: string): string {
+  if (!term) return text
+  if (CJK.test(term)) return text.split(term).join(" ")
+  return ` ${text} `.split(` ${term} `).join("  ").trim()
+}
+
+function levenshtein(a: string, b: string): number {
+  const x = Array.from(a)
+  const y = Array.from(b)
+  let prev = Array.from({ length: y.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (x[i - 1] === y[j - 1] ? 0 : 1))
+    prev = cur
+  }
+  return prev[y.length]!
+}
+
+function segmentScore(segment: string, candidate: string): number {
+  const s = compact(segment)
+  const c = compact(candidate)
+  if (!s || !c) return 0
+  if (s === c) return 1
+  // The candidate inside a longer segment: score by how much of the segment it covers,
+  // so "Hibana -Reloaded-" does not pass for "Hibana".
+  if (contains(segment, candidate)) return Array.from(c).length / Array.from(s).length
+  // Near-exact spellings ("Daybreak Front-Line"), never shorter titles inside longer ones.
+  const len = Math.max(Array.from(s).length, Array.from(c).length)
+  return len >= 4 ? 1 - levenshtein(s, c) / len : 0
+}
+
+export interface TitleScore {
+  score: number
+  segment: string
+  candidate: string
+}
+
+/**
+ * How well a video title matches the song: the best score of any title segment
+ * (split at brackets, slashes and " - ") against any candidate title, after removing
+ * MV labels and `ignore` terms (artists, units, characters). 1 = exact.
+ */
+export function titleScore(videoTitle: string, candidates: string[], ignore: string[] = []): TitleScore {
+  const raw = decodeEntities(videoTitle).normalize("NFKC")
+  const ignored = [...ignore.map(normalizeForMatch), ...GENERIC_TERMS]
+    .filter((t) => t && !candidates.includes(t))
+    .sort((a, b) => b.length - a.length)
+  const segments = [raw, ...raw.split(SEGMENT_SPLIT)]
+    .map((seg) => ignored.reduce((acc, term) => removeTerm(acc, term), normalizeForMatch(seg)))
+    .map((seg) => seg.split(" ").filter(Boolean).join(" "))
+    .filter(Boolean)
+  let best: TitleScore = { score: 0, segment: "", candidate: "" }
+  for (const segment of segments) {
+    for (const candidate of candidates) {
+      const score = segmentScore(segment, candidate)
+      if (score > best.score) best = { score, segment, candidate }
+    }
+  }
+  return best
+}
+
+export function titleMatches(videoTitle: string, candidates: string[], ignore: string[] = []): boolean {
+  return titleScore(videoTitle, candidates, ignore).score >= MATCH_THRESHOLD
 }
 
 export function isRejected(videoTitle: string, candidates: string[] = []): boolean {
@@ -159,64 +235,83 @@ export function mvMarkers(videoTitle: string): [has2d: boolean, has3d: boolean] 
 export interface Choice {
   video: Video | null
   reason: string
+  score?: number
 }
 
-type Note = (message: string, v: Video) => void
+export interface Evaluation {
+  video: Video
+  score: number
+  official: boolean
+  mv: "2dmv" | "3dmv" | "unmarked" | "both"
+  accepted: boolean
+  reason: string
+}
+
+type Note = (evaluation: Evaluation) => void
+
+function mvType(title: string): Evaluation["mv"] {
+  const [has2, has3] = mvMarkers(title)
+  return has2 && has3 ? "both" : has2 ? "2dmv" : has3 ? "3dmv" : "unmarked"
+}
 
 /**
- * 2DMV: an explicitly marked 2DMV first; otherwise the first matching official upload
- * with no MV marker (some 2DMVs, like DAYBREAK FRONTLINE's, carry none).
- * 3DMV: only an explicitly marked 3DMV.
+ * Ranks official uploads whose title matches the song.
+ * 2DMV: marked 2DMV first, then uploads with no MV marker (some 2DMVs, like DAYBREAK
+ * FRONTLINE's, carry none), best title score first. 3DMV: only uploads marked 3DMV.
+ * A 3DMV is never taken for a 2DMV or the other way round.
  */
-export function selectPjskMv(results: Video[], mvType: "2dmv" | "3dmv", candidates: string[], officialChannelIds: Iterable<string>, note?: Note): Choice {
+export function selectPjskMv(
+  results: Video[],
+  want: "2dmv" | "3dmv",
+  candidates: string[],
+  officialChannelIds: Iterable<string>,
+  note?: Note,
+  ignore: string[] = [],
+): Choice {
   const official = new Set(officialChannelIds)
   if (official.size === 0) return { video: null, reason: "no official Project SEKAI channels are configured" }
-  const usable: Video[] = []
-  for (const v of results) {
-    if (!official.has(v.channelId)) note?.("skip: not an official channel", v)
-    else if (!titleMatches(v.title, candidates)) note?.("skip: title is a different song", v)
-    else if (isRejected(v.title, candidates)) note?.("skip: not a full MV (live/short/trailer/…)", v)
-    else usable.push(v)
+  const accepted: Evaluation[] = []
+  for (const video of results) {
+    const { score } = titleScore(video.title, candidates, ignore)
+    const ev: Evaluation = { video, score, official: official.has(video.channelId), mv: mvType(video.title), accepted: false, reason: "" }
+    if (!ev.official) ev.reason = "not an official channel"
+    else if (score < MATCH_THRESHOLD) ev.reason = `song title does not match (score ${score.toFixed(2)})`
+    else if (isRejected(video.title, candidates)) ev.reason = "not a full MV (live/short/trailer/…)"
+    else if (ev.mv === "both") ev.reason = "marked both 2DMV and 3DMV"
+    else if (want === "3dmv" && ev.mv !== "3dmv") ev.reason = ev.mv === "2dmv" ? "is a 2DMV" : "no 3DMV marker"
+    else if (want === "2dmv" && ev.mv === "3dmv") ev.reason = "is a 3DMV"
+    else {
+      ev.accepted = true
+      ev.reason = ev.mv === "unmarked" ? "official, title matches, no MV marker (unmarked 2DMV)" : `official, title matches, marked ${want.toUpperCase()}`
+      accepted.push(ev)
+    }
+    note?.(ev)
   }
-  if (mvType === "3dmv") {
-    const v = usable.find((x) => {
-      const [has2, has3] = mvMarkers(x.title)
-      return has3 && !has2
-    })
-    return v ? { video: v, reason: "official, title matches, marked 3DMV" } : { video: null, reason: "no official 3DMV whose title matches the song" }
-  }
-  const marked = usable.find((x) => {
-    const [has2, has3] = mvMarkers(x.title)
-    return has2 && !has3
-  })
-  if (marked) return { video: marked, reason: "official, title matches, marked 2DMV" }
-  const unmarked = usable.find((x) => {
-    const [has2, has3] = mvMarkers(x.title)
-    return !has2 && !has3
-  })
-  if (unmarked) return { video: unmarked, reason: "official, title matches, no MV marker (unmarked 2DMV)" }
-  return { video: null, reason: "no official 2DMV whose title matches the song" }
+  // Explicitly marked uploads first (best title score); otherwise, for 2DMVs, the first
+  // unmarked official upload in YouTube's order: unmarked 2DMVs come up as the top result.
+  const marked = accepted.filter((e) => e.mv === want).sort((a, b) => b.score - a.score)
+  const best = marked[0] ?? accepted.find((e) => e.mv === "unmarked")
+  if (best) return { video: best.video, reason: best.reason, score: best.score }
+  return { video: null, reason: `no official ${want.toUpperCase()} whose title matches the song` }
 }
 
-/** First result whose title matches the song and that credits an artist in its title or channel. */
+/** Best result whose title matches the song and that credits an artist in its title or channel. */
 export function selectNormalMv(results: Video[], candidates: string[], artists: string[], note?: Note): Choice {
   const artistNorms = artists.map(normalizeForMatch).filter(Boolean)
-  for (const v of results) {
-    if (!titleMatches(v.title, candidates)) {
-      note?.("skip: title is a different song", v)
-      continue
+  let best: Evaluation | null = null
+  for (const video of results) {
+    const { score } = titleScore(video.title, candidates, artists)
+    const ev: Evaluation = { video, score, official: false, mv: "unmarked", accepted: false, reason: "" }
+    const where = normalizeForMatch(`${video.title} ${video.channelTitle.replace(TOPIC_SUFFIX, "")}`)
+    if (score < MATCH_THRESHOLD) ev.reason = `song title does not match (score ${score.toFixed(2)})`
+    else if (isRejected(video.title, candidates)) ev.reason = "not a full MV (live/cover/remix/…)"
+    else if (!artistNorms.some((a) => contains(where, a) || compact(where).includes(compact(a)))) ev.reason = "artist not credited"
+    else {
+      ev.accepted = true
+      ev.reason = "title and artist match"
+      if (!best || ev.score > best.score) best = ev
     }
-    if (isRejected(v.title, candidates)) {
-      note?.("skip: not a full MV (live/cover/remix/…)", v)
-      continue
-    }
-    const where = normalizeForMatch(`${v.title} ${v.channelTitle.replace(TOPIC_SUFFIX, "")}`)
-    const compact = where.replace(/ /g, "")
-    if (!artistNorms.some((a) => contains(where, a) || compact.includes(a.replace(/ /g, "")))) {
-      note?.("skip: artist not credited", v)
-      continue
-    }
-    return { video: v, reason: "title and artist match" }
+    note?.(ev)
   }
-  return { video: null, reason: "no result matches both the song title and artist" }
+  return best ? { video: best.video, reason: best.reason, score: best.score } : { video: null, reason: "no result matches both the song title and artist" }
 }

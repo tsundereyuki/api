@@ -11,10 +11,10 @@ import { BackgroundNameError, PJSK_MV_TYPES, backgroundPath, getBackgroundDataDi
 import { createLogger } from "../logger"
 import { SpotifyApiError, SpotifyAuthError, SpotifyConfigError } from "../spotify"
 import { downloadWebm } from "./download"
-import { cleanTitle, detectPjsk, normalizeForMatch, selectNormalMv, selectPjskMv, titleCandidates, videoUrl, type Choice, type Video } from "./match"
+import { CONFIDENT_SCORE, PJSK_CHARACTERS, cleanTitle, detectPjsk, normalizeForMatch, selectNormalMv, selectPjskMv, titleCandidates, videoUrl, type Choice, type Evaluation, type PjskInfo, type Video } from "./match"
 import { buildSelection, writeSelection, type Selection } from "./selection"
 import { TrackNotIdentified, getCurrentTrack, localizedTitles, type CurrentTrack } from "./spotify"
-import { YouTubeError, loadOfficialChannels, searchYouTube } from "./youtube"
+import { YouTubeError, YouTubeQuotaError, loadOfficialChannels, searchYouTube, youtube } from "./youtube"
 
 const log = createLogger("Downloader")
 
@@ -32,7 +32,8 @@ export interface DownloaderConfig {
 }
 
 export interface Outcome {
-  status: "selected" | "unchanged" | "no_video" | "track_changed" | "dry_run"
+  /** search_failed / quota_exceeded: YouTube could not be searched, so whether an MV exists is unknown. */
+  status: "selected" | "unchanged" | "no_video" | "track_changed" | "dry_run" | "search_failed" | "quota_exceeded"
   selection: Selection | null
   downloaded: string[]
 }
@@ -87,36 +88,92 @@ export function buildQuery(title: string, artists: string[], units: string[] = [
   return `${q} ${suffix}`.trim()
 }
 
-async function searchAll(search: SearchFn, query: string, channels: (string | null)[]): Promise<Video[]> {
-  const results: Video[] = []
+/**
+ * Short queries for a Project SEKAI MV, most specific first:
+ *   "{title} 2DMV", "{title} Project SEKAI 2DMV", "{title} プロセカ 2DMV", "{title} {unit}", "{title}",
+ *   then "{alternative title} 2DMV". Character names are used only when no unit is credited.
+ */
+export function pjskQueries(title: string, mv: PjskMvType, pjsk: Pick<PjskInfo, "units" | "characters">, altTitles: string[] = []): string[] {
+  const label = mv.toUpperCase()
+  const extra = pjsk.units.length ? pjsk.units.slice(0, 1) : pjsk.characters.slice(0, 2)
+  const queries = [
+    `${title} ${label}`,
+    `${title} Project SEKAI ${label}`,
+    `${title} プロセカ ${label}`,
+    ...(extra.length ? [`${title} ${extra.join(" ")}`] : []),
+    title,
+    ...altTitles.slice(0, 2).map((alt) => `${alt} ${label}`),
+  ]
+  return dedupeTerms(queries)
+}
+
+/** Queries for a normal song: "{title} {artist}", then alternative titles. */
+export function normalQueries(title: string, artists: string[], altTitles: string[] = []): string[] {
+  const artist = artists[0] ?? ""
+  return dedupeTerms([`${title} ${artist}`, ...altTitles.slice(0, 2).map((alt) => `${alt} ${artist}`)])
+}
+
+export interface FindResult extends Choice {
+  /** Set when a search failed: the result says nothing about whether the MV exists. */
+  error?: YouTubeError
+  queries: number
+}
+
+/**
+ * Runs queries one at a time, pooling every result, and stops as soon as a confident match
+ * is found. A failed search is reported as an error, never as "not found"; when quota or rate
+ * limits block YouTube, no further queries are tried.
+ */
+export async function findVideo(search: SearchFn, queries: string[], channels: (string | null)[], pick: (r: Video[]) => Choice): Promise<FindResult> {
+  const pool: Video[] = []
   const seen = new Set<string>()
-  for (const ch of channels) {
-    let batch: Video[] = []
-    try {
-      batch = await search(query, ch)
-    } catch (err: any) {
-      log.error("YouTube search failed", { error: err?.message })
-      continue
+  let choice: Choice = { video: null, reason: "no search was made" }
+  let error: YouTubeError | undefined
+  let ran = 0
+  outer: for (const q of queries) {
+    for (const ch of channels) {
+      let batch: Video[]
+      try {
+        ran++
+        batch = await search(q, ch)
+      } catch (err: any) {
+        error = err instanceof YouTubeError ? err : new YouTubeError(err?.message || String(err))
+        log.error("YouTube search failed", { q, error: error.message })
+        if (error instanceof YouTubeQuotaError) break outer
+        continue
+      }
+      for (const v of batch) if (!seen.has(v.id)) {
+        seen.add(v.id)
+        pool.push(v)
+      }
     }
-    for (const v of batch) if (!seen.has(v.id)) {
-      seen.add(v.id)
-      results.push(v)
+    choice = pick(pool)
+    if (choice.video && (choice.score ?? 0) >= CONFIDENT_SCORE) {
+      log.info("Confident match; skipping remaining queries", { q, score: choice.score?.toFixed(2), skipped: queries.length - queries.indexOf(q) - 1 })
+      return { ...choice, queries: ran }
     }
+    log.info(choice.video ? "Match found; trying more queries for a better one" : "No suitable result yet", { q, reason: choice.reason })
   }
-  return results
+  if (choice.video) return { ...choice, queries: ran }
+  if (error) return { video: null, reason: `YouTube search failed: ${error.message}`, error, queries: ran }
+  return { ...choice, queries: ran }
 }
 
-async function find(search: SearchFn, queries: string[], channels: (string | null)[], pick: (r: Video[]) => Choice): Promise<Choice> {
-  let last: Choice = { video: null, reason: "no search was made" }
-  for (const q of queries) {
-    last = pick(await searchAll(search, q, channels))
-    if (last.video) return last
-    log.info("No suitable result", { q, reason: last.reason })
-  }
-  return last
+function PJSK_CHARACTER_KANJI(characters: string[]): Record<string, string> {
+  return Object.fromEntries(characters.map((c) => [c, PJSK_CHARACTERS[c] ?? ""]))
 }
 
-const note = (message: string, v: Video) => log.debug(message, { title: v.title, id: v.id, channel: v.channelTitle })
+const note = (e: Evaluation) =>
+  log.debug(e.accepted ? "Candidate accepted" : "Candidate rejected", {
+    title: e.video.title,
+    id: e.video.id,
+    channel: e.video.channelTitle,
+    channelId: e.video.channelId,
+    score: e.score.toFixed(2),
+    mv: e.mv,
+    official: e.official,
+    reason: e.reason,
+  })
 
 export async function processTrack(
   track: CurrentTrack,
@@ -133,10 +190,11 @@ export async function processTrack(
   const altTitles = aliases.filter((a) => normalizeForMatch(cleanTitle(a)) !== normalizeForMatch(cleanTitle(song)))
   const pjsk = detectPjsk(song, track.artists)
   const downloaded: string[] = []
-  log.info("Matching titles", { candidates })
+  log.info("Matching titles", { spotifyTitle: song, extractedTitle: cleanTitle(song), candidates })
 
+  let searchError: YouTubeError | undefined
   const fetchVideo = async (dest: string, choice: Choice, label: string) => {
-    log.info(`Selected ${label}`, { title: choice.video!.title, url: videoUrl(choice.video!), reason: choice.reason })
+    log.info(`Selected ${label}`, { title: choice.video!.title, url: videoUrl(choice.video!), channelId: choice.video!.channelId, score: choice.score?.toFixed(2), reason: choice.reason })
     if (cfg.dryRun) return
     try {
       downloaded.push(await download(videoUrl(choice.video!), dest))
@@ -144,6 +202,7 @@ export async function processTrack(
       log.error(`Download of ${label} failed`, { error: err?.message })
     }
   }
+  const failedStatus = (): Outcome["status"] => (searchError instanceof YouTubeQuotaError ? "quota_exceeded" : "search_failed")
   const pathFor = (mv: PjskMvType | null) => backgroundPath(song, artistString, mv, cfg.dataDir)
   let selection: Selection
   let dest: string
@@ -152,21 +211,29 @@ export async function processTrack(
     log.info("Project SEKAI song detected", { units: pjsk.units, characters: pjsk.characters })
     const channels = [...cfg.officialChannels].sort()
     if (channels.length === 0) log.error("No official Project SEKAI channels configured; refusing to download unverified MVs")
+    const ignore = [...track.artists, ...pjsk.units, ...pjsk.characters, ...Object.values(PJSK_CHARACTER_KANJI(pjsk.characters))]
     const base = cleanTitle(song)
     for (const mv of PJSK_MV_TYPES) {
-      // 2DMV first, then 3DMV.
+      // 2DMV first, then 3DMV, each searched and validated on its own.
       const target = pathFor(mv)
       if (await isCompleteFile(target)) {
         log.info(`${mv.toUpperCase()} already downloaded`, { file: target.split("/").pop() })
         continue
       }
       if (channels.length === 0) continue
+      if (searchError instanceof YouTubeQuotaError) {
+        log.warn(`Skipping the ${mv.toUpperCase()} search: YouTube is blocked`, { reason: searchError.message })
+        continue
+      }
       const label = mv.toUpperCase()
-      const queries = [buildQuery(base, track.artists, pjsk.units, pjsk.characters, label)]
-      for (const alt of altTitles.slice(0, 1)) queries.push(buildQuery(cleanTitle(alt), [], pjsk.units, [], label))
-      const choice = await find(search, queries, channels, (r) => selectPjskMv(r, mv, candidates, channels, note))
-      if (choice.video) await fetchVideo(target, choice, label)
-      else log.warn(`No ${label} found`, { song, reason: choice.reason })
+      const queries = pjskQueries(base, mv, pjsk, altTitles.map(cleanTitle))
+      log.info(`${label} search plan`, { queries })
+      const found = await findVideo(search, queries, channels, (r) => selectPjskMv(r, mv, candidates, channels, note, ignore))
+      if (found.video) await fetchVideo(target, found, label)
+      else if (found.error) {
+        searchError = found.error
+        log.warn(`${label} search failed; it is unknown whether one exists`, { song, reason: found.reason })
+      } else log.warn(`No ${label} found`, { song, reason: found.reason, queries: found.queries })
     }
     const order = [cfg.preferredMv, ...PJSK_MV_TYPES.filter((m) => m !== cfg.preferredMv)]
     let chosen: PjskMvType | null = null
@@ -175,8 +242,8 @@ export async function processTrack(
       break
     }
     if (!chosen) {
-      log.warn("No Project SEKAI MV is available; background_use.json is left unchanged", { song })
-      return { status: cfg.dryRun ? "dry_run" : "no_video", selection: null, downloaded }
+      if (!cfg.dryRun) log.warn("No Project SEKAI MV is available; background_use.json is left unchanged", { song })
+      return { status: cfg.dryRun ? "dry_run" : searchError ? failedStatus() : "no_video", selection: null, downloaded }
     }
     dest = pathFor(chosen)
     selection = buildSelection(song, artistString, chosen)
@@ -184,15 +251,18 @@ export async function processTrack(
     dest = pathFor(null)
     if (await isCompleteFile(dest)) log.info("Background already downloaded", { file: dest.split("/").pop() })
     else {
-      const queries = [buildQuery(cleanTitle(song), track.artists, [], [], "official music video")]
-      for (const alt of altTitles.slice(0, 1)) queries.push(buildQuery(cleanTitle(alt), track.artists, [], [], "MV"))
-      const choice = await find(search, queries, [null], (r) => selectNormalMv(r, candidates, track.artists, note))
-      if (choice.video) await fetchVideo(dest, choice, "music video")
-      else log.warn("No music video found", { song, reason: choice.reason })
+      const queries = normalQueries(cleanTitle(song), track.artists, altTitles.map(cleanTitle))
+      log.info("Music video search plan", { queries })
+      const found = await findVideo(search, queries, [null], (r) => selectNormalMv(r, candidates, track.artists, note))
+      if (found.video) await fetchVideo(dest, found, "music video")
+      else if (found.error) {
+        searchError = found.error
+        log.warn("Music video search failed; it is unknown whether one exists", { song, reason: found.reason })
+      } else log.warn("No music video found", { song, reason: found.reason })
     }
     if (!(await isCompleteFile(dest))) {
       if (!cfg.dryRun) log.warn("No background is available; background_use.json is left unchanged", { song })
-      return { status: cfg.dryRun ? "dry_run" : "no_video", selection: null, downloaded }
+      return { status: cfg.dryRun ? "dry_run" : searchError ? failedStatus() : "no_video", selection: null, downloaded }
     }
     selection = buildSelection(song, artistString, "")
   }
@@ -215,7 +285,7 @@ export async function processTrack(
 }
 
 /** One pass for the track playing now. Returns the processed track ID, or null. */
-export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Promise<{ ok: boolean; trackId: string | null }> {
+export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Promise<{ ok: boolean; trackId: string | null; retry?: boolean }> {
   let track: CurrentTrack
   try {
     track = await getCurrentTrack(requirePlaying)
@@ -246,8 +316,10 @@ export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Pro
       await localizedTitles(track.id),
       stillCurrent,
     )
-    log.info("Result", { status: outcome.status })
-    return { ok: ["selected", "unchanged", "dry_run"].includes(outcome.status), trackId: track.id }
+    log.info("Result", { status: outcome.status, apiRequests: youtube.stats.requests, cacheHits: youtube.stats.cacheHits, retries: youtube.stats.retries })
+    // A search that failed says nothing about the track, so it is tried again later.
+    const retry = outcome.status === "search_failed" || outcome.status === "quota_exceeded"
+    return { ok: ["selected", "unchanged", "dry_run"].includes(outcome.status), trackId: track.id, retry }
   } catch (err) {
     if (err instanceof BackgroundNameError) {
       log.error("Cannot build a file name for this track", { title: track.title, error: err.message })
@@ -261,19 +333,38 @@ export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Pro
  * Follows Spotify, processing each new track once. Returns a stop function.
  * Errors are logged and the loop continues.
  */
+const RETRY_FAILED_SEARCH_MS = 5 * 60_000
+
 export function startWatcher(intervalSeconds: number, opts: { requirePlaying?: boolean; dryRun?: boolean } = {}): () => void {
   const interval = Math.max(5, intervalSeconds) * 1000
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | null = null
   let lastId: string | null = null
+  let retryAt: { id: string; at: number } | null = null
   let cfg: DownloaderConfig | null = null
 
   const tick = async () => {
     try {
       cfg ??= await loadConfig(opts.dryRun)
+      const blocked = youtube.blockedUntil()
+      if (blocked) {
+        log.debug("YouTube is paused; not checking Spotify", { kind: blocked.kind, until: new Date(blocked.until).toISOString() })
+        if (!stopped) timer = setTimeout(tick, interval)
+        return
+      }
       const track = await getCurrentTrack(opts.requirePlaying ?? true)
-      if (track.id !== lastId) lastId = (await runOnce(cfg, opts.requirePlaying ?? true)).trackId ?? lastId
-      else log.debug("Still playing", { title: track.title })
+      const waitingRetry = retryAt && retryAt.id === track.id && Date.now() < retryAt.at
+      if (track.id !== lastId && !waitingRetry) {
+        const result = await runOnce(cfg, opts.requirePlaying ?? true)
+        if (result.retry && result.trackId) {
+          // The search failed (not "no MV"): try this track again later, not on every tick.
+          retryAt = { id: result.trackId, at: Date.now() + RETRY_FAILED_SEARCH_MS }
+          log.info("Will retry this track's search later", { title: track.title, at: new Date(retryAt.at).toISOString() })
+        } else {
+          lastId = result.trackId ?? lastId
+          retryAt = null
+        }
+      } else log.debug(waitingRetry ? "Waiting to retry the failed search" : "Still playing", { title: track.title })
     } catch (err: any) {
       if (err instanceof TrackNotIdentified) log.debug("No track", { reason: err.message })
       else if (err instanceof SpotifyConfigError || err instanceof SpotifyAuthError || err instanceof SpotifyApiError || err instanceof YouTubeError) {

@@ -146,9 +146,8 @@ describe("processTrack", () => {
     const out = await processTrack(track("hated_by_life_itself"), cfg, yt.search, dl.download, HATED_ALIASES)
     expect(out.status).toBe("selected")
     expect(dl.calls.map(([u]) => u)).toEqual(["https://www.youtube.com/watch?v=hated2d", "https://www.youtube.com/watch?v=hated3d"])
-    expect(yt.queries[0]![0]).toStartWith("Hated by Life Itself 25-ji, Nightcord de.")
-    expect(yt.queries[0]![0]).toContain("2DMV")
-    expect(yt.queries[1]![0]).toContain("3DMV")
+    // Short queries; each MV type found with its first query.
+    expect(yt.queries.map(([q]) => q)).toEqual(["Hated by Life Itself 2DMV", "Hated by Life Itself 3DMV"])
     expect(yt.queries.every(([, ch]) => ch === OFFICIAL[0])).toBe(true)
     expect(await readSelection(cfg.useFile)).toEqual({ song: "Hated by Life Itself", artists: "25-ji, Nightcord de., Hatsune Miku", pjsk_mvtype: "2dmv" })
   })
@@ -168,7 +167,7 @@ describe("processTrack", () => {
     const out = await processTrack(track("daybreak_frontline"), cfg, yt.search, dl.download)
     expect(dl.calls.map(([u]) => u.split("=")[1])).toEqual(["daybreak2d", "daybreak3d"])
     expect(out.selection).toEqual({ song: "DAYBREAK FRONTLINE (feat. Hoshino Ichika & Tenma Saki)", artists: "Orangestar, MORE MORE JUMP!", pjsk_mvtype: "2dmv" })
-    expect(yt.queries[0]![0]).toStartWith("DAYBREAK FRONTLINE Orangestar MORE MORE JUMP! Hoshino Ichika Tenma Saki")
+    expect(yt.queries[0]![0]).toBe("DAYBREAK FRONTLINE 2DMV")
 
     cfg.preferredMv = "3dmv"
     expect((await processTrack(track("daybreak_frontline"), cfg, fakeYouTube({}).search, fakeDownload().download)).selection?.pjsk_mvtype).toBe("3dmv")
@@ -192,7 +191,7 @@ describe("processTrack", () => {
   it("normal song, existing MP4 untouched", async () => {
     writeFileSync(join(root, "Example Song - Example Artist.mp4"), "old mp4")
     const dl = fakeDownload()
-    const out = await processTrack(track("normal_song"), cfg, fakeYouTube({ "official music video": "normal_search" }).search, dl.download)
+    const out = await processTrack(track("normal_song"), cfg, fakeYouTube({ "Example Song Example Artist": "normal_search" }).search, dl.download)
     expect(dl.calls[0]![1]).toBe(join(root, "Example Song - Example Artist.webm"))
     expect(out.selection).toEqual({ song: "Example Song", artists: "Example Artist", pjsk_mvtype: "" })
     expect(readFileSync(join(root, "Example Song - Example Artist.mp4"), "utf8")).toBe("old mp4")
@@ -203,7 +202,7 @@ describe("processTrack", () => {
       mkdirSync(dirname(dest), { recursive: true })
       throw new Error("network down")
     }
-    const yt = fakeYouTube({ "official music video": "normal_search" })
+    const yt = fakeYouTube({ "Example Song Example Artist": "normal_search" })
     expect((await processTrack(track("normal_song"), cfg, yt.search, failing)).status).toBe("no_video")
     expect((await processTrack(track("normal_song"), cfg, yt.search, fakeDownload().download, [], async () => false)).status).toBe("track_changed")
     expect(existsSync(cfg.useFile)).toBe(false)
