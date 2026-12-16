@@ -262,6 +262,15 @@ describe("9-12. YouTube client", () => {
     expect(c.blockedUntil()).toBeNull()
   })
 
+  it("11d. 'Search queries per day' still pauses until the daily reset", async () => {
+    const perDay = { status: 403, body: { error: { message: "Quota exceeded for quota metric 'Search queries' and limit 'Search queries per day'", errors: [{ reason: "quotaExceeded" }] } } }
+    const { c, calls } = client([perDay])
+    const err = await c.search("q", PJSK).catch((e) => e)
+    expect(err.kind).toBe("quota")
+    expect(calls.length).toBe(1)
+    expect(c.blockedUntil()?.kind).toBe("quota")
+  })
+
   it("11c. per-minute quota that never clears pauses briefly, not until the daily reset", async () => {
     const perMinute = { status: 403, body: { error: { message: "limit 'Search queries per minute'", errors: [{ reason: "quotaExceeded" }] } } }
     const { c, calls } = client([perMinute, perMinute, perMinute, perMinute])
