@@ -245,3 +245,18 @@ describe("processTrack with pjsk.moe", () => {
     expect(existsSync(cfg.autoFile)).toBe(false)
   })
 })
+
+describe("Project SEKAI source default", () => {
+  it("uses only pjsk.moe unless PJSK_MV_SOURCES says otherwise", async () => {
+    const { loadConfig } = await import("../src/lib/bgdl")
+    const saved = process.env.PJSK_MV_SOURCES
+    delete process.env.PJSK_MV_SOURCES
+    try {
+      const cfg = await loadConfig(true)
+      expect(cfg.pjskSources).toEqual(["pjskmoe"])
+      expect(cfg.officialChannels).toEqual([]) // no YouTube lookups for Project SEKAI
+    } finally {
+      if (saved !== undefined) process.env.PJSK_MV_SOURCES = saved
+    }
+  })
+})

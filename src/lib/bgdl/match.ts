@@ -40,6 +40,9 @@ const REJECT_WORDS = [
   "short", "shorts", "live", "ライブ", "trailer", "teaser", "preview", "告知", "予告", "cm", "game size", "inst",
   "instrumental", "off vocal", "cover", "歌ってみた", "踊ってみた", "karaoke", "reaction", "nightcore", "sped up",
   "slowed", "8d", "remix", "medley",
+  // Fan-made uploads.
+  "fan made", "fanmade", "fan mv", "fan video", "fan animation", "fan edit", "amv", "mmd", "tribute", "parody",
+  "弾いてみた", "叩いてみた", "描いてみた", "手描き", "歌わせていただきました",
 ]
 // Scripts written without spaces between words (Japanese, Chinese, Korean titles, Thai, Lao,
 // Khmer, Myanmar): a term is matched anywhere, not only between spaces.
@@ -297,23 +300,42 @@ export function selectPjskMv(
   return { video: null, reason: `no official ${want.toUpperCase()} whose title matches the song` }
 }
 
-/** Best result whose title matches the song and that credits an artist in its title or channel. */
+/** Channel-name endings that do not change whose channel it is ("Artist - Topic", "ArtistVEVO", "Artist Official"). */
+const CHANNEL_SUFFIX = /(?:\s*-\s*topic|vevo|\s+official(?:\s+youtube)?(?:\s+channel)?|\s*公式(?:チャンネル)?|\s*オフィシャル(?:チャンネル)?|\s+channel|\s*チャンネル)\s*$/iu
+
+/**
+ * True when the channel is one of the artists' own: its name, without endings like " - Topic",
+ * "VEVO" or "Official", equals a credited artist. Uploads by anyone else (fans, re-uploaders,
+ * cover singers) are not the artist's.
+ */
+export function isArtistChannel(channelTitle: string, artists: string[]): boolean {
+  let ch = decodeEntities(channelTitle).normalize("NFKC").trim()
+  for (let i = 0; i < 3; i++) ch = ch.replace(CHANNEL_SUFFIX, "").trim()
+  const c = compact(normalizeForMatch(ch))
+  return Boolean(c) && artists.some((a) => compact(normalizeForMatch(a)) === c)
+}
+
+/**
+ * Best result whose title matches the song and that was uploaded by one of the artists' own
+ * channels. Covers and fan-made uploads are never used. Equal scores prefer the artist's own
+ * channel over its auto-generated "- Topic" channel (official audio, usually a still image).
+ */
 export function selectNormalMv(results: Video[], candidates: string[], artists: string[], note?: Note): Choice {
-  const artistNorms = artists.map(normalizeForMatch).filter(Boolean)
   let best: Evaluation | null = null
+  const topic = (e: Evaluation) => TOPIC_SUFFIX.test(e.video.channelTitle)
   for (const video of results) {
     const { score } = titleScore(video.title, candidates, artists)
     const ev: Evaluation = { video, score, official: false, mv: "unmarked", accepted: false, reason: "" }
-    const where = normalizeForMatch(`${video.title} ${video.channelTitle.replace(TOPIC_SUFFIX, "")}`)
     if (score < MATCH_THRESHOLD) ev.reason = `song title does not match (score ${score.toFixed(2)})`
-    else if (isRejected(video.title, candidates)) ev.reason = "not a full MV (live/cover/remix/…)"
-    else if (!artistNorms.some((a) => contains(where, a) || compact(where).includes(compact(a)))) ev.reason = "artist not credited"
+    else if (isRejected(video.title, candidates)) ev.reason = "not a full MV (live/cover/fan-made/remix/…)"
+    else if (!isArtistChannel(video.channelTitle, artists)) ev.reason = "not the artist's own channel (fan upload or cover)"
     else {
+      ev.official = true
       ev.accepted = true
-      ev.reason = "title and artist match"
-      if (!best || ev.score > best.score) best = ev
+      ev.reason = "title matches, uploaded by the artist"
+      if (!best || ev.score > best.score || (ev.score === best.score && topic(best) && !topic(ev))) best = ev
     }
     note?.(ev)
   }
-  return best ? { video: best.video, reason: best.reason, score: best.score } : { video: null, reason: "no result matches both the song title and artist" }
+  return best ? { video: best.video, reason: best.reason, score: best.score } : { video: null, reason: "no upload by the artist whose title matches the song" }
 }

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path"
 import { backgroundPath } from "../src/lib/backgrounds"
 import { buildQuery, processTrack, type DownloaderConfig } from "../src/lib/bgdl"
 import { formatSelector } from "../src/lib/bgdl/download"
-import { cleanTitle, detectPjsk, selectNormalMv, selectPjskMv, titleCandidates, type Video } from "../src/lib/bgdl/match"
+import { cleanTitle, detectPjsk, isArtistChannel, selectNormalMv, selectPjskMv, titleCandidates, type Video } from "../src/lib/bgdl/match"
 import { readSelection, writeSelection } from "../src/lib/bgdl/selection"
 import { TrackNotIdentified, parseCurrentlyPlaying } from "../src/lib/bgdl/spotify"
 
@@ -230,5 +230,37 @@ describe("background_use.json writes", () => {
     await expect(writeSelection(file, { song: "", artists: "A", pjsk_mvtype: "" })).rejects.toThrow()
     await expect(writeSelection(file, { song: "S", artists: "A", pjsk_mvtype: "4dmv" as any })).rejects.toThrow()
     expect(existsSync(file)).toBe(false)
+  })
+})
+
+describe("Normal songs: only the artist's own uploads", () => {
+  const v = (id: string, title: string, channelTitle: string): Video => ({ id, title, channelId: `ch-${id}`, channelTitle })
+  const cands = titleCandidates("Lemon")
+
+  it("recognizes the artist's channels", () => {
+    expect(isArtistChannel("Kenshi Yonezu", ["Kenshi Yonezu"])).toBe(true)
+    expect(isArtistChannel("Kenshi Yonezu - Topic", ["Kenshi Yonezu"])).toBe(true)
+    expect(isArtistChannel("KenshiYonezuVEVO", ["Kenshi Yonezu"])).toBe(true)
+    expect(isArtistChannel("米津玄師 公式チャンネル", ["米津玄師"])).toBe(true)
+    expect(isArtistChannel("Oasis Official", ["Oasis"])).toBe(true)
+    expect(isArtistChannel("Kenshi Yonezu Fan Club", ["Kenshi Yonezu"])).toBe(false)
+    expect(isArtistChannel("Lyrics Hub", ["Kenshi Yonezu"])).toBe(false)
+  })
+
+  it("rejects fan uploads even when they credit the artist", () => {
+    const fan = [v("fan", "Kenshi Yonezu - Lemon (Lyrics)", "Lyrics Hub"), v("reup", "米津玄師 Lemon MV", "J-Pop Archive")]
+    expect(selectNormalMv(fan, cands, ["Kenshi Yonezu", "米津玄師"]).video).toBeNull()
+  })
+
+  it("rejects covers and fan-made videos on any channel", () => {
+    for (const title of ["Lemon (cover)", "Lemon 歌ってみた", "Lemon fan made MV", "Lemon AMV", "Lemon 弾いてみた", "Lemon MMD"]) {
+      expect(selectNormalMv([v("x", title, "Kenshi Yonezu")], cands, ["Kenshi Yonezu"]).video).toBeNull()
+    }
+  })
+
+  it("prefers the artist's MV over the Topic channel's audio", () => {
+    const results = [v("topic", "Lemon", "Kenshi Yonezu - Topic"), v("mv", "Lemon", "Kenshi Yonezu")]
+    expect(selectNormalMv(results, cands, ["Kenshi Yonezu"]).video?.id).toBe("mv")
+    expect(selectNormalMv(results.slice(0, 1), cands, ["Kenshi Yonezu"]).video?.id).toBe("topic")
   })
 })

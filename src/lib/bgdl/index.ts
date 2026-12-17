@@ -39,7 +39,10 @@ export interface DownloaderConfig {
   officialChannels: string[]
   titleAliases: Record<string, string[]>
   dryRun: boolean
-  /** Where Project SEKAI 2DMVs come from, in order (PJSK_MV_SOURCES). 3DMVs always come from YouTube. */
+  /**
+   * Where Project SEKAI MVs come from, in order (PJSK_MV_SOURCES, default pjskmoe only).
+   * pjsk.moe has 2DMVs; 3DMVs exist only on YouTube, so without "youtube" none is fetched.
+   */
   pjskSources?: PjskSource[]
 }
 
@@ -68,7 +71,7 @@ export async function loadConfig(dryRun = false): Promise<DownloaderConfig> {
   } catch (err: any) {
     if (err?.code !== "ENOENT") log.warn("Ignoring title_aliases.json: invalid JSON", { error: err?.message })
   }
-  const pjskSources = (process.env.PJSK_MV_SOURCES || "pjskmoe,youtube")
+  const pjskSources = (process.env.PJSK_MV_SOURCES || "pjskmoe")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean)
@@ -79,7 +82,8 @@ export async function loadConfig(dryRun = false): Promise<DownloaderConfig> {
     autoFile: getBackgroundAutoFile(),
     preferredMv: preferred as PjskMvType,
     maxHeight,
-    officialChannels: await loadOfficialChannels(channelsFile, !dryRun || Boolean(process.env.YOUTUBE_API_KEY)),
+    // Resolving channel handles costs YouTube quota: only when YouTube is a Project SEKAI source.
+    officialChannels: pjskSources.includes("youtube") ? await loadOfficialChannels(channelsFile, !dryRun || Boolean(process.env.YOUTUBE_API_KEY)) : [],
     titleAliases,
     dryRun,
     pjskSources: [...new Set(pjskSources)] as PjskSource[],
@@ -393,12 +397,8 @@ export function startWatcher(intervalSeconds: number, opts: { requirePlaying?: b
   const tick = async () => {
     try {
       cfg ??= await loadConfig(opts.dryRun)
-      const blocked = youtube.blockedUntil()
-      if (blocked) {
-        log.debug("YouTube is paused; not checking Spotify", { kind: blocked.kind, until: new Date(blocked.until).toISOString() })
-        if (!stopped) timer = setTimeout(tick, interval)
-        return
-      }
+      // No pause while YouTube is blocked: Project SEKAI songs come from pjsk.moe, and a
+      // normal song's blocked search is reported as quota_exceeded and retried later.
       const track = await getCurrentTrack(opts.requirePlaying ?? true)
       const waitingRetry = retryAt && retryAt.id === track.id && Date.now() < retryAt.at
       if (track.id !== lastId && !waitingRetry) {
