@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import app from "../src/index"
-import { BackgroundNameError, backgroundFileName, backgroundPath, findBackground, looseStem, validateBackgroundUse } from "../src/lib/backgrounds"
+import { BackgroundNameError, backgroundFileName, backgroundPath, findBackground, looseStem, oneLetterApart, validateBackgroundUse } from "../src/lib/backgrounds"
 import { redact } from "../src/lib/logger"
 import { safeQuery } from "../src/lib/request-logger"
 import { parseRange } from "../src/routes/v3/background"
@@ -58,6 +58,11 @@ beforeAll(() => {
   put("ทดสอบ - ศิลปิน.webm", "thai")
   put("Both - Types.webm", "webm")
   put("Both - Types.mp4", "mp4")
+  put("ล็อคเป้า - Poru, Algorhythm Project.webm", "near")
+  put("Part 1 - Series.webm", "part 1")
+  put("Twin Song - Twins.webm", "twin a")
+  put("Twin Song! - Twins.webm", "twin b")
+  put("Twin Sang - Twins.webm", "twin c")
   symlinkSync(join(outside, "secret.webm"), join(dataDir, "Link - Out.webm"))
 })
 
@@ -394,5 +399,30 @@ describe("loose background lookup", () => {
   it("serves Thai titles", async () => {
     expect((await findBackground("ทดสอบ", "ศิลปิน", null))?.name).toBe("ทดสอบ - ศิลปิน.webm")
     expect(await findBackground("ทดสอบอื่น", "ศิลปิน", null)).toBeNull()
+  })
+
+  it("finds a title spelled one letter differently by the same artists", async () => {
+    // Spotify spells it with ก, the downloaded file with ค.
+    expect((await findBackground("ล็อกเป้า", "Poru, Algorhythm Project", null))?.name).toBe("ล็อคเป้า - Poru, Algorhythm Project.webm")
+    expect((await findBackground("ล็อกเป้า", "Algorhythm Project, Poru", null))?.name).toBe("ล็อคเป้า - Poru, Algorhythm Project.webm")
+    expect((await get(bgUrl("ล็อกเป้า", "Poru, Algorhythm Project"))).status).toBe(200)
+  })
+
+  it("never guesses across other artists, digits, short titles or several near files", async () => {
+    expect(await findBackground("ล็อกเป้า", "Poru", null)).toBeNull()
+    expect(await findBackground("ล็อกเป้า", "Poru, Algorhythm Project, Someone", null)).toBeNull()
+    expect(await findBackground("Part 2", "Series", null)).toBeNull()
+    expect(await findBackground("Bot", "Types", null)).toBeNull()
+    // "Twin Sung" is one letter from both "Twin Song" and "Twin Sang".
+    expect(await findBackground("Twin Sung", "Twins", null)).toBeNull()
+  })
+
+  it("compares titles one letter at a time", () => {
+    expect(oneLetterApart("ล็อกเป้า", "ล็อคเป้า")).toBe(true)
+    expect(oneLetterApart("colour", "color")).toBe(true)
+    expect(oneLetterApart("song", "song")).toBe(false)
+    expect(oneLetterApart("song", "sing!")).toBe(false)
+    expect(oneLetterApart("part 1", "part 2")).toBe(false)
+    expect(oneLetterApart("part 1", "part")).toBe(false)
   })
 })
