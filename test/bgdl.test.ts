@@ -243,8 +243,17 @@ describe("Normal songs: only the artist's own uploads", () => {
     expect(isArtistChannel("KenshiYonezuVEVO", ["Kenshi Yonezu"])).toBe(true)
     expect(isArtistChannel("米津玄師 公式チャンネル", ["米津玄師"])).toBe(true)
     expect(isArtistChannel("Oasis Official", ["Oasis"])).toBe(true)
+    expect(isArtistChannel("Ayase / YOASOBI", ["YOASOBI"])).toBe(true)
+    expect(isArtistChannel("Ayase / YOASOBI", ["Ayase"])).toBe(true)
+    expect(isArtistChannel("DECO*27 × 初音ミク", ["DECO*27"])).toBe(true)
+    expect(isArtistChannel("YOASOBI Fans / Archive", ["YOASOBI"])).toBe(false)
     expect(isArtistChannel("Kenshi Yonezu Fan Club", ["Kenshi Yonezu"])).toBe(false)
     expect(isArtistChannel("Lyrics Hub", ["Kenshi Yonezu"])).toBe(false)
+  })
+
+  it("takes YOASOBI's MV from the shared Ayase / YOASOBI channel", () => {
+    const results = [v("fan", "ハルジオン / YOASOBI (cover)", "Someone"), v("mv", "YOASOBI「ハルジオン」Official Music Video", "Ayase / YOASOBI")]
+    expect(selectNormalMv(results, titleCandidates("ハルジオン"), ["YOASOBI"]).video?.id).toBe("mv")
   })
 
   it("rejects fan uploads even when they credit the artist", () => {

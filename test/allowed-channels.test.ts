@@ -92,6 +92,7 @@ describe("processTrack with allowed channels", () => {
     }
     const out = await processTrack(parseCurrentlyPlaying(200, SPOTIFY.normal_song), cfg, search, download)
     expect(out.status).toBe("selected")
+    // The fallback reuses the normal search's queries.
     expect(calls).toEqual([
       ["Example Song Example Artist", null],
       ["Example Song Example Artist", LABEL],
@@ -109,10 +110,25 @@ describe("processTrack with allowed channels", () => {
     }
   })
 
-  it("adds channels marked pjsk to the Project SEKAI channels", async () => {
+  it("ignores allowed-channel uploads while the normal search runs", async () => {
+    cfg.allowedChannels = { normal: [LABEL], pjsk: [] }
+    const calls: (string | null)[] = []
+    // The open search already returns the label's upload, but it only counts in the fallback.
+    const labelMv = v("labelMv", "Example Artist - Example Song (MV)", "Some Label", LABEL)
+    const search = async (_q: string, ch: string | null) => (calls.push(ch), ch === null ? [labelMv] : ch === LABEL ? [labelMv] : [])
+    const out = await processTrack(parseCurrentlyPlaying(200, SPOTIFY.normal_song), cfg, search, download)
+    expect(out.status).toBe("selected")
+    expect(calls).toEqual([null, LABEL])
+  })
+
+  it("searches channels marked pjsk only after the official channels find nothing", async () => {
     cfg.allowedChannels = { normal: [OTHER], pjsk: [OTHER] }
-    const channels = new Set<string | null>()
-    await processTrack(parseCurrentlyPlaying(200, SPOTIFY.daybreak_frontline), cfg, async (_q, ch) => (channels.add(ch), []), download)
-    expect([...channels].sort()).toEqual(["UCdMGYXL38w6htx6Yf9YJa-w", OTHER].sort())
+    const calls: [string, string | null][] = []
+    await processTrack(parseCurrentlyPlaying(200, SPOTIFY.daybreak_frontline), cfg, async (q, ch) => (calls.push([q, ch]), []), download)
+    // Per MV type: every official search, then the same queries on the extra channel.
+    const JP = "UCdMGYXL38w6htx6Yf9YJa-w"
+    const plan = (label: string) => [`DAYBREAK FRONTLINE ${label}`, `DAYBREAK FRONTLINE Project SEKAI ${label}`, `DAYBREAK FRONTLINE プロセカ ${label}`, "DAYBREAK FRONTLINE MORE MORE JUMP!", "DAYBREAK FRONTLINE"]
+    const expected = ["2DMV", "3DMV"].flatMap((label) => [...plan(label).map((q) => [q, JP]), ...plan(label).map((q) => [q, OTHER])])
+    expect(calls).toEqual(expected as [string, string][])
   })
 })

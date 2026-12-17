@@ -303,16 +303,24 @@ export function selectPjskMv(
 /** Channel-name endings that do not change whose channel it is ("Artist - Topic", "ArtistVEVO", "Artist Official"). */
 const CHANNEL_SUFFIX = /(?:\s*-\s*topic|vevo|\s+official(?:\s+youtube)?(?:\s+channel)?|\s*公式(?:チャンネル)?|\s*オフィシャル(?:チャンネル)?|\s+channel|\s*チャンネル)\s*$/iu
 
+/** Separators between names in a shared channel name: "Ayase / YOASOBI", "A × B", "A & B". */
+const CHANNEL_NAME_SPLIT = /\s*[/／|｜×・,、&＆]\s*|\s+(?:x|and)\s+/iu
+
 /**
- * True when the channel is one of the artists' own: its name, without endings like " - Topic",
- * "VEVO" or "Official", equals a credited artist. Uploads by anyone else (fans, re-uploaders,
- * cover singers) are not the artist's.
+ * True when the channel is one of the artists' own: its name, or one part of a shared name
+ * ("Ayase / YOASOBI"), without endings like " - Topic", "VEVO" or "Official", equals a
+ * credited artist. Uploads by anyone else (fans, re-uploaders, cover singers) are not the artist's.
  */
 export function isArtistChannel(channelTitle: string, artists: string[]): boolean {
-  let ch = decodeEntities(channelTitle).normalize("NFKC").trim()
-  for (let i = 0; i < 3; i++) ch = ch.replace(CHANNEL_SUFFIX, "").trim()
-  const c = compact(normalizeForMatch(ch))
-  return Boolean(c) && artists.some((a) => compact(normalizeForMatch(a)) === c)
+  const strip = (name: string) => {
+    let n = name.trim()
+    for (let i = 0; i < 3; i++) n = n.replace(CHANNEL_SUFFIX, "").trim()
+    return compact(normalizeForMatch(n))
+  }
+  const full = decodeEntities(channelTitle).normalize("NFKC")
+  const names = new Set([strip(full), ...strip(full) ? full.split(CHANNEL_NAME_SPLIT).map(strip) : []].filter(Boolean))
+  const wanted = artists.map((a) => compact(normalizeForMatch(a))).filter(Boolean)
+  return wanted.some((a) => names.has(a))
 }
 
 /**
