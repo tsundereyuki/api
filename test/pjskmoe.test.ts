@@ -221,7 +221,7 @@ describe("processTrack with pjsk.moe", () => {
     const s = fakeSekai("downloaded")
     const yt = youtube()
     const out = await processTrack(track, cfg, yt.search, noDownload, [], async () => true, s.fn)
-    expect(s.calls).toEqual([join(root, "pjsk", "2dmv", "DAYBREAK FRONTLINE (feat. Hoshino Ichika & Tenma Saki) - Orangestar, MORE MORE JUMP!.webm")])
+    expect(s.calls).toEqual([join(root, "pjsk", "2dmv", "DAYBREAK FRONTLINE - Orangestar, MORE MORE JUMP!.webm")])
     expect(yt.queries.every((q) => !q.includes("2DMV"))).toBe(true)
     expect(yt.queries[0]).toContain("3DMV")
     expect(out.status).toBe("selected")

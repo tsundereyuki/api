@@ -1,11 +1,13 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises"
 import { join, resolve, sep } from "node:path"
+import { cleanTitle } from "./bgdl/match"
 import { createLogger } from "./logger"
 
 /**
  * Background videos and the background_use.json selection file.
  *
- * Layout (BACKGROUND_DATA_DIR, default ./data; .mp4 is served too when there is no .webm):
+ * Layout (BACKGROUND_DATA_DIR, default ./data; .mp4 is served too when there is no .webm).
+ * {song} has feature credits removed: "Song (feat. A & B)" is stored as "Song".
  *   data/{song} - {artist}.webm
  *   data/pjsk/2dmv/{song} - {artist}.webm
  *   data/pjsk/3dmv/{song} - {artist}.webm
@@ -84,9 +86,13 @@ function truncateUtf8(text: string, maxBytes: number): string {
   return out.trimEnd()
 }
 
-/** "{song} - {artist}" without the extension. Throws BackgroundNameError when a part is empty. */
+/**
+ * "{song} - {artist}" without the extension. Feature credits are removed from the song
+ * ("Song (feat. A & B)", "Song【feat. A】", "Song - feat. A" -> "Song"). Throws
+ * BackgroundNameError when a part is empty.
+ */
 export function backgroundStem(song: string, artist: string): string {
-  const s = normalizeNamePart(song)
+  const s = normalizeNamePart(cleanTitle(normalizeNamePart(song)))
   const a = normalizeNamePart(artist)
   if (!s) throw new BackgroundNameError("song name is empty")
   if (!a) throw new BackgroundNameError("artist is empty")

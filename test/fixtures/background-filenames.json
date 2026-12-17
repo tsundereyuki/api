@@ -56,15 +56,45 @@
     },
     {
       "name": "punctuation kept",
-      "song": "Hello, World! (feat. X) [Remix] #1 & more",
+      "song": "Hello, World! [Remix] #1 & more",
       "artist": "25-ji, Nightcord de.",
-      "expected": "Hello, World! (feat. X) [Remix] #1 & more - 25-ji, Nightcord de..webm"
+      "expected": "Hello, World! [Remix] #1 & more - 25-ji, Nightcord de..webm"
     },
     {
       "name": "long names truncated to 240 bytes",
       "song": "\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042",
       "artist": "X",
       "expected": "\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042.webm"
+    },
+    {
+      "name": "feat. credit removed",
+      "song": "DAYBREAK FRONTLINE (feat. Hoshino Ichika & Tenma Saki)",
+      "artist": "Orangestar, MORE MORE JUMP!",
+      "expected": "DAYBREAK FRONTLINE - Orangestar, MORE MORE JUMP!.webm"
+    },
+    {
+      "name": "japanese feat. brackets removed",
+      "song": "\u30a2\u30a4\u30c7\u30a3\u30b9\u30de\u30a4\u30eb\u3010feat. \u521d\u97f3\u30df\u30af\u3011",
+      "artist": "Leo/need",
+      "expected": "\u30a2\u30a4\u30c7\u30a3\u30b9\u30de\u30a4\u30eb - Leo\u29f8need.webm"
+    },
+    {
+      "name": "trailing feat. removed",
+      "song": "Example Song - feat. Hatsune Miku",
+      "artist": "Example Artist",
+      "expected": "Example Song - Example Artist.webm"
+    },
+    {
+      "name": "ft. and featuring removed",
+      "song": "Example Song (ft. Someone) [Remix]",
+      "artist": "Example Artist",
+      "expected": "Example Song [Remix] - Example Artist.webm"
+    },
+    {
+      "name": "title that is only a credit kept",
+      "song": "(feat. X)",
+      "artist": "A",
+      "expected": "(feat. X) - A.webm"
     }
   ],
   "invalid": [
