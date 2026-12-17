@@ -42,7 +42,11 @@ const REJECT_WORDS = [
   "slowed", "8d", "remix", "medley",
   // Fan-made uploads.
   "fan made", "fanmade", "fan mv", "fan video", "fan animation", "fan edit", "amv", "mmd", "tribute", "parody",
-  "弾いてみた", "叩いてみた", "描いてみた", "手描き", "歌わせていただきました",
+  "弾いてみた", "叩いてみた", "描いてみた", "手描き", "歌わせていただきました", "covered",
+  // Concert recordings.
+  "tour", "arena", "dome", "concert", "festival",
+  // Fan subtitle and translation uploads.
+  "字幕", "中字", "sub", "subs", "subbed", "subtitles", "thaisub", "แปลไทย", "カラオケ",
 ]
 // Scripts written without spaces between words (Japanese, Chinese, Korean titles, Thai, Lao,
 // Khmer, Myanmar): a term is matched anywhere, not only between spaces.
@@ -140,6 +144,8 @@ export interface Video {
   title: string
   channelId: string
   channelTitle: string
+  /** Whether YouTube marks the channel verified; undefined when the source does not say (Data API). */
+  verified?: boolean
 }
 
 export const videoUrl = (v: Video) => `https://www.youtube.com/watch?v=${v.id}`
@@ -225,7 +231,11 @@ export function titleMatches(videoTitle: string, candidates: string[], ignore: s
   return titleScore(videoTitle, candidates, ignore).score >= MATCH_THRESHOLD
 }
 
+// A concert recording names its date and venue: "2023.12.01@Central Harbourfront".
+const DATE_AT_VENUE = /\d{4}[./-]\d{1,2}[./-]\d{1,2}\s*[@＠]/
+
 export function isRejected(videoTitle: string, candidates: string[] = []): boolean {
+  if (DATE_AT_VENUE.test(videoTitle.normalize("NFKC"))) return true
   let t = normalizeForMatch(videoTitle)
   const own = candidates.find((c) => c && t.includes(c))
   if (own) t = t.replace(own, " ")
@@ -311,7 +321,10 @@ const CHANNEL_NAME_SPLIT = /\s*[/／|｜×・,、&＆]\s*|\s+(?:x|and)\s+/iu
  * ("Ayase / YOASOBI"), without endings like " - Topic", "VEVO" or "Official", equals a
  * credited artist. Uploads by anyone else (fans, re-uploaders, cover singers) are not the artist's.
  */
-export function isArtistChannel(channelTitle: string, artists: string[]): boolean {
+export function isArtistChannel(channelTitle: string, artists: string[], verified?: boolean): boolean {
+  // A source that reports verification (yt-dlp): unverified channels are never the artist's,
+  // even when named after them (fan re-upload channels often are).
+  if (verified === false) return false
   const strip = (name: string) => {
     let n = name.trim()
     for (let i = 0; i < 3; i++) n = n.replace(CHANNEL_SUFFIX, "").trim()
@@ -320,8 +333,13 @@ export function isArtistChannel(channelTitle: string, artists: string[]): boolea
   const full = decodeEntities(channelTitle).normalize("NFKC")
   const names = new Set([strip(full), ...strip(full) ? full.split(CHANNEL_NAME_SPLIT).map(strip) : []].filter(Boolean))
   const wanted = artists.map((a) => compact(normalizeForMatch(a))).filter(Boolean)
-  return wanted.some((a) => names.has(a))
+  if (wanted.some((a) => names.has(a))) return true
+  // A verified channel may add the name in another script: "Kenshi Yonezu 米津玄師".
+  const whole = strip(full)
+  return verified === true && wanted.some((a) => Array.from(a).length >= 3 && whole.includes(a))
 }
+
+const MV_LABEL = /official\s*(?:music\s*)?video|music\s*video|\bm\/?v\b|\bpv\b/i
 
 /**
  * Best result whose title matches the song, uploaded by one of the artists' own channels, or by
@@ -341,7 +359,7 @@ export function selectNormalMv(results: Video[], candidates: string[], artists: 
   for (const video of results) {
     const { score } = titleScore(video.title, candidates, artists)
     const ev: Evaluation = { video, score, official: false, mv: "unmarked", accepted: false, reason: "" }
-    const own = isArtistChannel(video.channelTitle, artists)
+    const own = isArtistChannel(video.channelTitle, artists, video.verified)
     let rank = -1
     if (score < MATCH_THRESHOLD) ev.reason = `song title does not match (score ${score.toFixed(2)})`
     else if (isRejected(video.title, candidates)) ev.reason = "not a full MV (live/cover/fan-made/remix/…)"
@@ -353,11 +371,17 @@ export function selectNormalMv(results: Video[], candidates: string[], artists: 
         rank = 1
         ev.reason = "title and artist match, uploaded by an allowed channel"
       } else ev.reason = "allowed channel, but the title does not credit the artist"
-    } else ev.reason = "not the artist's own channel (fan upload or cover)"
+    } else ev.reason = video.verified === false ? "channel is not verified (fan upload or cover)" : "not the artist's own channel (fan upload or cover)"
     if (rank >= 0) {
       ev.official = true
       ev.accepted = true
-      if (!best || ev.score > best.ev.score || (ev.score === best.ev.score && rank < best.rank)) best = { ev, rank }
+      // Equal scores: artist > allowed > Topic, then an upload labelled as the MV, then YouTube's order.
+      const labelled = MV_LABEL.test(video.title)
+      const better =
+        !best ||
+        ev.score > best.ev.score ||
+        (ev.score === best.ev.score && (rank < best.rank || (rank === best.rank && labelled && !MV_LABEL.test(best.ev.video.title))))
+      if (better) best = { ev, rank }
     }
     note?.(ev)
   }

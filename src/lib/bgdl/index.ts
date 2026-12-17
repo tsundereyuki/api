@@ -16,6 +16,8 @@ import { SpotifyApiError, SpotifyAuthError, SpotifyConfigError } from "../spotif
 import { downloadWebm } from "./download"
 import { CONFIDENT_SCORE, PJSK_CHARACTERS, cleanTitle, detectPjsk, normalizeForMatch, selectNormalMv, selectPjskMv, titleCandidates, videoUrl, type Choice, type Evaluation, type PjskInfo, type Video } from "./match"
 import { NO_ALLOWED_CHANNELS, loadAllowedChannels, type AllowedChannels } from "./allowed-channels"
+import { UploadsCache } from "./uploads"
+import { ytdlpSearch } from "./ytdlp-search"
 import { PjskDbClient, pjskDbOptionsFromEnv, type PjskSong } from "./pjskmoe"
 import { buildSelection, writeSelection, type Selection } from "./selection"
 import { TrackNotIdentified, getCurrentTrack, localizedTitles, type CurrentTrack } from "./spotify"
@@ -26,6 +28,8 @@ const log = createLogger("Downloader")
 export type SearchFn = (query: string, channelId: string | null) => Promise<Video[]>
 export type DownloadFn = (url: string, dest: string) => Promise<string>
 /** Identifies a Project SEKAI song from the track's titles; null when it is not in the song list. */
+/** A channel's full upload list, newest first (see uploads.ts). */
+export type UploadsFn = (channelId: string) => Promise<Video[]>
 export type SongLookupFn = (candidates: string[], artists: string[]) => Promise<PjskSong | null>
 
 export interface DownloaderConfig {
@@ -206,6 +210,7 @@ export async function processTrack(
   localized: string[] = [],
   stillCurrent: () => Promise<boolean> = async () => true,
   lookupSong?: SongLookupFn,
+  listUploads?: UploadsFn,
 ): Promise<Outcome> {
   const song = track.title
   const artistString = track.artistString
@@ -217,6 +222,23 @@ export async function processTrack(
   log.info("Matching titles", { spotifyTitle: song, extractedTitle: cleanTitle(song), candidates })
 
   let searchError: YouTubeError | undefined
+  /**
+   * Picks from the channels' full upload lists (1 unit per 50 videos, no search quota) instead of
+   * searching. Returns null when the lists cannot be read, so the caller searches instead.
+   */
+  const fromUploads = async (chs: string[], pick: (r: Video[]) => Choice, what: string): Promise<FindResult | null> => {
+    if (!listUploads || chs.length === 0) return null
+    try {
+      const pool: Video[] = []
+      for (const ch of chs) pool.push(...(await listUploads(ch)))
+      const choice = pick(pool)
+      log.info(choice.video ? `Found in the ${what} upload lists` : `Not in the ${what} upload lists`, { channels: chs.length, videos: pool.length, reason: choice.reason })
+      return { ...choice, queries: 0 }
+    } catch (err: any) {
+      log.warn(`Could not read the ${what} upload lists; searching instead`, { error: err?.message })
+      return null
+    }
+  }
   const fetchVideo = async (dest: string, choice: Choice, label: string) => {
     log.info(`Selected ${label}`, { title: choice.video!.title, url: videoUrl(choice.video!), channelId: choice.video!.channelId, score: choice.score?.toFixed(2), reason: choice.reason })
     if (cfg.dryRun) return
@@ -257,20 +279,23 @@ export async function processTrack(
         continue
       }
       if (channels.length === 0 && extra.length === 0) continue
-      if (searchError instanceof YouTubeQuotaError) {
+      if (searchError instanceof YouTubeQuotaError && !listUploads) {
         log.warn(`Skipping the ${mv.toUpperCase()} search: YouTube is blocked`, { reason: searchError.message })
         continue
       }
       const label = mv.toUpperCase()
       const queries = dbSong ? pjskSongQueries(dbSong, mv) : pjskQueries(base, mv, pjsk, altTitles.map(cleanTitle))
       log.info(`${label} search plan`, { queries, pjskMoe: dbSong ? dbSong.id : null })
-      let found = channels.length
-        ? await findVideo(search, queries, channels, (r) => selectPjskMv(r, mv, pjskCandidates, channels, note, ignore))
-        : { video: null, reason: "no official channels configured", queries: 0 }
+      const pickOfficial = (r: Video[]) => selectPjskMv(r, mv, pjskCandidates, channels, note, ignore)
+      const pickExtra = (r: Video[]) => selectPjskMv(r, mv, pjskCandidates, extra, note, ignore)
+      // The official channels' upload lists first; searching only when they cannot be read.
+      let found: FindResult =
+        (await fromUploads(channels, pickOfficial, "official channels'")) ??
+        (channels.length ? await findVideo(search, queries, channels, pickOfficial) : { video: null, reason: "no official channels configured", queries: 0 })
       if (!found.video && !found.error && extra.length) {
-        // Only after the official channels found nothing: the same queries on the extra channels.
-        log.info(`No ${label} on the official channels; searching the additional allowed channels`, { channels: extra.length })
-        found = await findVideo(search, queries, extra, (r) => selectPjskMv(r, mv, pjskCandidates, extra, note, ignore))
+        // Only after the official channels found nothing: the additional allowed channels.
+        log.info(`No ${label} on the official channels; trying the additional allowed channels`, { channels: extra.length })
+        found = (await fromUploads(extra, pickExtra, "additional allowed channels'")) ?? (await findVideo(search, queries, extra, pickExtra))
       }
       if (found.video) await fetchVideo(target, found, label)
       else if (found.error) {
@@ -301,8 +326,9 @@ export async function processTrack(
       let found: FindResult = await findVideo(search, queries, [null], (r) => selectNormalMv(r, candidates, track.artists, note))
       if (!found.video && !found.error && allowed.length) {
         // Only when that found nothing: the same queries on the channels in additional_allowed_channel.json.
-        log.info("No music video from the artist; searching the additional allowed channels", { channels: allowed.length, queries })
-        found = await findVideo(search, queries, allowed, (r) => selectNormalMv(r, candidates, track.artists, note, allowed))
+        log.info("No music video from the artist; trying the additional allowed channels", { channels: allowed.length, queries })
+        const pickAllowed = (r: Video[]) => selectNormalMv(r, candidates, track.artists, note, allowed)
+        found = (await fromUploads(allowed, pickAllowed, "additional allowed channels'")) ?? (await findVideo(search, queries, allowed, pickAllowed))
       }
       if (found.video) await fetchVideo(dest, found, "music video")
       else if (found.error) {
@@ -344,6 +370,24 @@ export function songLookup(): SongLookupFn {
   }
 }
 
+let uploadLists: UploadsCache | null = null
+const uploadsCache = () => (uploadLists ??= new UploadsCache((ch, token) => youtube.uploadsPage(ch, token)))
+
+/**
+ * Open searches (normal songs) go through yt-dlp, which uses no API quota; the API search is
+ * the backup when yt-dlp fails. Searches within a channel use the API.
+ */
+export const searchWithYtDlpFirst: SearchFn = async (query, channelId) => {
+  if (channelId === null) {
+    try {
+      return await ytdlpSearch.search(query)
+    } catch (err: any) {
+      log.warn("yt-dlp search failed; using the YouTube API search", { q: query, error: err?.message })
+    }
+  }
+  return searchYouTube(query, channelId)
+}
+
 /** One pass for the track playing now. Returns the processed track ID, or null. */
 export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Promise<{ ok: boolean; trackId: string | null; retry?: boolean }> {
   let track: CurrentTrack
@@ -373,11 +417,12 @@ export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Pro
     const outcome = await processTrack(
       track,
       cfg,
-      (q, ch) => searchYouTube(q, ch),
+      searchWithYtDlpFirst,
       (url, dest) => downloadWebm(url, dest, cfg.maxHeight),
       await localizedTitles(track.id),
       stillCurrent,
       songLookup(),
+      (channelId) => uploadsCache().uploads(channelId),
     )
     log.info("Result", { status: outcome.status, apiRequests: youtube.stats.requests, cacheHits: youtube.stats.cacheHits, retries: youtube.stats.retries })
     // A search that failed says nothing about the track, so it is tried again later.
