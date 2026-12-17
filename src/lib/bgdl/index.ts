@@ -133,9 +133,10 @@ export function pjskSongQueries(song: Pick<PjskSong, "title" | "titleEn">, mv: P
 }
 
 /** Queries for a normal song: "{title} {artist}", then alternative titles. */
+/** "{title} {artist} official mv" first, then without it, then alternative titles. */
 export function normalQueries(title: string, artists: string[], altTitles: string[] = []): string[] {
   const artist = artists[0] ?? ""
-  return dedupeTerms([`${title} ${artist}`, ...altTitles.slice(0, 3).map((alt) => `${alt} ${artist}`)])
+  return dedupeTerms([`${title} ${artist} official mv`, `${title} ${artist}`, ...altTitles.slice(0, 3).map((alt) => `${alt} ${artist}`)])
 }
 
 export interface FindResult extends Choice {

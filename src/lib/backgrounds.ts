@@ -195,7 +195,46 @@ async function findLooseMatch(song: string, artist: string, pjsk: PjskMvType | n
       return found
     }
   }
-  return null
+  return findByArtists(song, artist, names, dir, dataDir)
+}
+
+const looseArtists = (artists: string): string[] =>
+  artists
+    .split(/\s*[,、，]\s*/u)
+    .map((a) => looseStem(a))
+    .filter(Boolean)
+
+/**
+ * The same song with the artists written differently: another order, one artist more or
+ * less, or another case ("Hug me - Algorhythm Project, Karu" for "Karu, Algorhythm Project").
+ * The song must match; the file must credit at least one requested artist. The file sharing
+ * the most artists wins, then .webm over .mp4.
+ */
+async function findByArtists(song: string, artist: string, names: string[], dir: string, dataDir: string): Promise<BackgroundFile | null> {
+  const songPart = normalizeNamePart(cleanTitle(normalizeNamePart(song)))
+  const prefix = looseStem(songPart) + " - "
+  const wanted = new Set(looseArtists(normalizeNamePart(artist)))
+  if (prefix === " - " || wanted.size === 0) return null
+  let best: { name: string; ext: ServedExtension; shared: number; extra: number } | null = null
+  for (const name of names) {
+    const ext = SERVED_EXTENSIONS.find((e) => name.endsWith(e))
+    if (!ext) continue
+    const stem = looseStem(name.slice(0, -ext.length))
+    if (!stem.startsWith(prefix)) continue
+    const theirs = looseArtists(stem.slice(prefix.length))
+    const shared = theirs.filter((a) => wanted.has(a)).length
+    if (shared === 0) continue
+    const extra = theirs.length - shared
+    const better =
+      !best ||
+      shared > best.shared ||
+      (shared === best.shared && (extra < best.extra || (extra === best.extra && SERVED_EXTENSIONS.indexOf(ext) < SERVED_EXTENSIONS.indexOf(best.ext))))
+    if (better) best = { name, ext, shared, extra }
+  }
+  if (!best) return null
+  const found = await findFile(join(dir, best.name), dataDir, SERVED_BACKGROUND_TYPES[best.ext])
+  if (found) log.info("Background found with the artists written differently", { song, artist, file: best.name })
+  return found
 }
 
 async function findFile(candidate: string, dataDir: string, contentType: string): Promise<BackgroundFile | null> {
