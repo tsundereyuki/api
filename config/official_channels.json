@@ -1,6 +1,15 @@
 {
   "_comment": "YouTube channels trusted as official Project SEKAI MV sources. Add entries with an \"id\" (UC...) or a \"handle\" (@name, resolved through the YouTube API). PJSK_OFFICIAL_CHANNEL_IDS in .env adds more IDs.",
   "pjsk": [
-    { "id": "UCdMGYXL38w6htx6Yf9YJa-w", "name": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク (@pj_sekai_colorfulstage)" }
+    {
+      "id": "UCdMGYXL38w6htx6Yf9YJa-w",
+      "name": "プロジェクトセカイ カラフルステージ！ feat. 初音ミク (@pj_sekai_colorfulstage)",
+      "region": "jp"
+    },
+    {
+      "id": "UCeWCjteIDYK34E7bCZBTcLA",
+      "name": "HATSUNE MIKU: COLORFUL STAGE! (@hatsunemikucolorfulstage)",
+      "region": "global"
+    }
   ]
 }
