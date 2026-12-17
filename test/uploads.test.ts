@@ -153,3 +153,27 @@ describe("processTrack with upload lists", () => {
     expect(searched[0]).toEqual(["DAYBREAK FRONTLINE 2DMV", JP])
   })
 })
+
+describe("background lookup with the artists written differently", () => {
+  it("finds the file when the artists are in another order, case, or one is missing", async () => {
+    const { findBackground } = await import("../src/lib/backgrounds")
+    const dir = mkdtempSync(join(tmpdir(), "bg-lookup-"))
+    const prev = process.env.BACKGROUND_DATA_DIR
+    process.env.BACKGROUND_DATA_DIR = dir
+    try {
+      writeFileSync(join(dir, "Hug me - Algorhythm Project, KARU.webm"), "x")
+      writeFileSync(join(dir, "Hug me - Someone Else.webm"), "x")
+      writeFileSync(join(dir, "Other - Karu.webm"), "x")
+      expect((await findBackground("Hug me", "Karu, Algorhythm Project", null))?.name).toBe("Hug me - Algorhythm Project, KARU.webm")
+      expect((await findBackground("Hug me", "Karu", null))?.name).toBe("Hug me - Algorhythm Project, KARU.webm")
+      writeFileSync(join(dir, "Hug me - Karu.webm"), "x")
+      // An exact artist set beats one with extra artists.
+      expect((await findBackground("Hug me", "Karu", null))?.name).toBe("Hug me - Karu.webm")
+      expect(await findBackground("Hug me", "Nobody", null)).toBeNull()
+      expect(await findBackground("Hug", "Karu", null)).toBeNull()
+    } finally {
+      if (prev === undefined) delete process.env.BACKGROUND_DATA_DIR
+      else process.env.BACKGROUND_DATA_DIR = prev
+    }
+  })
+})

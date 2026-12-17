@@ -94,8 +94,9 @@ describe("processTrack with allowed channels", () => {
     expect(out.status).toBe("selected")
     // The fallback reuses the normal search's queries.
     expect(calls).toEqual([
+      ["Example Song Example Artist official mv", null],
       ["Example Song Example Artist", null],
-      ["Example Song Example Artist", LABEL],
+      ["Example Song Example Artist official mv", LABEL],
     ])
     expect(readFileSync(join(root, "Example Song - Example Artist.webm"), "utf8")).toBe("https://www.youtube.com/watch?v=labelMv")
   })
@@ -106,7 +107,8 @@ describe("processTrack with allowed channels", () => {
       const calls: (string | null)[] = []
       const search = async (_q: string, ch: string | null) => (calls.push(ch), ch === null && allowed ? [v("own", "Example Song", "Example Artist")] : [])
       await processTrack(parseCurrentlyPlaying(200, SPOTIFY.normal_song), { ...cfg, dataDir: mkdtempSync(join(tmpdir(), "bgdl-allowed-")) }, search, download)
-      expect(calls).toEqual([null])
+      // Found: the first query stops the search. None set: both normal queries, no channel searches.
+      expect(calls).toEqual(allowed ? [null] : [null, null])
     }
   })
 
@@ -118,7 +120,7 @@ describe("processTrack with allowed channels", () => {
     const search = async (_q: string, ch: string | null) => (calls.push(ch), ch === null ? [labelMv] : ch === LABEL ? [labelMv] : [])
     const out = await processTrack(parseCurrentlyPlaying(200, SPOTIFY.normal_song), cfg, search, download)
     expect(out.status).toBe("selected")
-    expect(calls).toEqual([null, LABEL])
+    expect(calls).toEqual([null, null, LABEL])
   })
 
   it("searches channels marked pjsk only after the official channels find nothing", async () => {

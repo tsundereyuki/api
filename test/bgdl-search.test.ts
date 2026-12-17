@@ -47,7 +47,7 @@ describe("1. DAYBREAK FRONTLINE (feat. 小豆沢こはね&白石杏&東雲彰人
     for (const q of pjskQueries("DAYBREAK FRONTLINE", "2dmv", info)) expect(q).not.toContain("Kohane")
     // Characters only help when no unit is credited.
     expect(pjskQueries("X", "2dmv", { units: [], characters: ["Hoshino Ichika", "Tenma Saki", "Mochizuki Honami"] })).toContain("X Hoshino Ichika Tenma Saki")
-    expect(normalQueries("Example Song", ["Example Artist"]).join(" ")).not.toContain("official music video")
+    expect(normalQueries("Example Song", ["Example Artist"], ["例の歌"])).toEqual(["Example Song Example Artist official mv", "Example Song Example Artist", "例の歌 Example Artist"])
   })
 
   it("finds the official 2DMV and 3DMV independently and stops after a confident match", async () => {
