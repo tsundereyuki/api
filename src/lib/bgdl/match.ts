@@ -316,26 +316,44 @@ export function isArtistChannel(channelTitle: string, artists: string[]): boolea
 }
 
 /**
- * Best result whose title matches the song and that was uploaded by one of the artists' own
- * channels. Covers and fan-made uploads are never used. Equal scores prefer the artist's own
- * channel over its auto-generated "- Topic" channel (official audio, usually a still image).
+ * Best result whose title matches the song, uploaded by one of the artists' own channels, or by
+ * a channel in `allowed` (additional_allowed_channel.json) when its title also credits an
+ * artist. Covers and fan-made uploads are never used. On equal scores: the artist's own
+ * channel, then an allowed channel, then the artist's auto-generated "- Topic" channel
+ * (official audio, usually a still image).
  */
-export function selectNormalMv(results: Video[], candidates: string[], artists: string[], note?: Note): Choice {
-  let best: Evaluation | null = null
-  const topic = (e: Evaluation) => TOPIC_SUFFIX.test(e.video.channelTitle)
+export function selectNormalMv(results: Video[], candidates: string[], artists: string[], note?: Note, allowed: Iterable<string> = []): Choice {
+  const allowedIds = new Set(allowed)
+  const artistNorms = artists.map(normalizeForMatch).filter(Boolean)
+  const credited = (title: string) => {
+    const t = normalizeForMatch(title)
+    return artistNorms.some((a) => contains(t, a) || compact(t).includes(compact(a)))
+  }
+  let best: { ev: Evaluation; rank: number } | null = null
   for (const video of results) {
     const { score } = titleScore(video.title, candidates, artists)
     const ev: Evaluation = { video, score, official: false, mv: "unmarked", accepted: false, reason: "" }
+    const own = isArtistChannel(video.channelTitle, artists)
+    let rank = -1
     if (score < MATCH_THRESHOLD) ev.reason = `song title does not match (score ${score.toFixed(2)})`
     else if (isRejected(video.title, candidates)) ev.reason = "not a full MV (live/cover/fan-made/remix/…)"
-    else if (!isArtistChannel(video.channelTitle, artists)) ev.reason = "not the artist's own channel (fan upload or cover)"
-    else {
+    else if (own) {
+      rank = TOPIC_SUFFIX.test(video.channelTitle) ? 2 : 0
+      ev.reason = "title matches, uploaded by the artist"
+    } else if (allowedIds.has(video.channelId)) {
+      if (credited(video.title)) {
+        rank = 1
+        ev.reason = "title and artist match, uploaded by an allowed channel"
+      } else ev.reason = "allowed channel, but the title does not credit the artist"
+    } else ev.reason = "not the artist's own channel (fan upload or cover)"
+    if (rank >= 0) {
       ev.official = true
       ev.accepted = true
-      ev.reason = "title matches, uploaded by the artist"
-      if (!best || ev.score > best.score || (ev.score === best.score && topic(best) && !topic(ev))) best = ev
+      if (!best || ev.score > best.ev.score || (ev.score === best.ev.score && rank < best.rank)) best = { ev, rank }
     }
     note?.(ev)
   }
-  return best ? { video: best.video, reason: best.reason, score: best.score } : { video: null, reason: "no upload by the artist whose title matches the song" }
+  return best
+    ? { video: best.ev.video, reason: best.ev.reason, score: best.ev.score }
+    : { video: null, reason: "no upload by the artist (or an allowed channel) whose title matches the song" }
 }
