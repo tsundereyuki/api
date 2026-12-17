@@ -3,7 +3,7 @@
  * as WebM, and selects it in background_use.json.
  *
  *   Normal songs:   data/{song} - {artists}.webm
- *   Project SEKAI:  data/pjsk/2dmv/… first, then data/pjsk/3dmv/… when an official 3DMV exists
+ *   Project SEKAI:  data/pjsk/2dmv/… (pjsk.moe game files, else YouTube) first, then data/pjsk/3dmv/… when an official 3DMV exists
  */
 import { readFile, stat } from "node:fs/promises"
 import { join, resolve } from "node:path"
@@ -14,12 +14,21 @@ import { downloadWebm } from "./download"
 import { CONFIDENT_SCORE, PJSK_CHARACTERS, cleanTitle, detectPjsk, normalizeForMatch, selectNormalMv, selectPjskMv, titleCandidates, videoUrl, type Choice, type Evaluation, type PjskInfo, type Video } from "./match"
 import { buildSelection, writeSelection, type Selection } from "./selection"
 import { TrackNotIdentified, getCurrentTrack, localizedTitles, type CurrentTrack } from "./spotify"
+import { PjskAssetClient, PjskAssetError, downloadSekaiMv, findSekaiMv, pjskAssetOptionsFromEnv } from "./pjskmoe"
 import { YouTubeError, YouTubeQuotaError, loadOfficialChannels, searchYouTube, youtube } from "./youtube"
 
 const log = createLogger("Downloader")
 
 export type SearchFn = (query: string, channelId: string | null) => Promise<Video[]>
 export type DownloadFn = (url: string, dest: string) => Promise<string>
+/**
+ * Fetches a Project SEKAI 2DMV from the game's files (pjsk.moe) into dest. "found" is a dry
+ * run's hit; "failed" means the files could not be fetched, so the YouTube search runs instead.
+ */
+export type SekaiFn = (req: { candidates: string[]; artists: string[]; pjsk: PjskInfo; dest: string; dryRun: boolean }) => Promise<"downloaded" | "found" | "not_found" | "failed">
+
+export const PJSK_SOURCES = ["pjskmoe", "youtube"] as const
+export type PjskSource = (typeof PJSK_SOURCES)[number]
 
 export interface DownloaderConfig {
   dataDir: string
@@ -30,6 +39,11 @@ export interface DownloaderConfig {
   officialChannels: string[]
   titleAliases: Record<string, string[]>
   dryRun: boolean
+  /**
+   * Where Project SEKAI MVs come from, in order (PJSK_MV_SOURCES, default pjskmoe only).
+   * pjsk.moe has 2DMVs; 3DMVs exist only on YouTube, so without "youtube" none is fetched.
+   */
+  pjskSources?: PjskSource[]
 }
 
 export interface Outcome {
@@ -57,15 +71,22 @@ export async function loadConfig(dryRun = false): Promise<DownloaderConfig> {
   } catch (err: any) {
     if (err?.code !== "ENOENT") log.warn("Ignoring title_aliases.json: invalid JSON", { error: err?.message })
   }
+  const pjskSources = (process.env.PJSK_MV_SOURCES || "pjskmoe")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+  for (const s of pjskSources) if (!(PJSK_SOURCES as readonly string[]).includes(s)) throw new Error(`PJSK_MV_SOURCES: unknown source "${s}" (use pjskmoe, youtube)`)
   const channelsFile = resolve(process.env.PJSK_OFFICIAL_CHANNELS_FILE || join("config", "official_channels.json"))
   return {
     dataDir: getBackgroundDataDir(),
     autoFile: getBackgroundAutoFile(),
     preferredMv: preferred as PjskMvType,
     maxHeight,
-    officialChannels: await loadOfficialChannels(channelsFile, !dryRun || Boolean(process.env.YOUTUBE_API_KEY)),
+    // Resolving channel handles costs YouTube quota: only when YouTube is a Project SEKAI source.
+    officialChannels: pjskSources.includes("youtube") ? await loadOfficialChannels(channelsFile, !dryRun || Boolean(process.env.YOUTUBE_API_KEY)) : [],
     titleAliases,
     dryRun,
+    pjskSources: [...new Set(pjskSources)] as PjskSource[],
   }
 }
 
@@ -183,6 +204,7 @@ export async function processTrack(
   download: DownloadFn,
   localized: string[] = [],
   stillCurrent: () => Promise<boolean> = async () => true,
+  sekai?: SekaiFn,
 ): Promise<Outcome> {
   const song = track.title
   const artistString = track.artistString
@@ -210,6 +232,7 @@ export async function processTrack(
 
   if (pjsk.isPjsk) {
     log.info("Project SEKAI song detected", { units: pjsk.units, characters: pjsk.characters })
+    const sources = cfg.pjskSources ?? ["youtube"]
     const channels = [...cfg.officialChannels].sort()
     if (channels.length === 0) log.error("No official Project SEKAI channels configured; refusing to download unverified MVs")
     const ignore = [...track.artists, ...pjsk.units, ...pjsk.characters, ...Object.values(PJSK_CHARACTER_KANJI(pjsk.characters))]
@@ -221,6 +244,12 @@ export async function processTrack(
         log.info(`${mv.toUpperCase()} already downloaded`, { file: target.split("/").pop() })
         continue
       }
+      if (mv === "2dmv" && sekai && sources.includes("pjskmoe")) {
+        const r = await sekai({ candidates, artists: track.artists, pjsk, dest: target, dryRun: cfg.dryRun })
+        if (r === "downloaded" || r === "found") continue
+        log.info(r === "failed" ? "pjsk.moe download failed; searching YouTube" : "No 2DMV in the game files; searching YouTube")
+      }
+      if (!sources.includes("youtube")) continue
       if (channels.length === 0) continue
       if (searchError instanceof YouTubeQuotaError) {
         log.warn(`Skipping the ${mv.toUpperCase()} search: YouTube is blocked`, { reason: searchError.message })
@@ -285,6 +314,26 @@ export async function processTrack(
   return { status: changed ? "selected" : "unchanged", selection, downloaded }
 }
 
+let sekaiClient: PjskAssetClient | null = null
+
+/** The pjsk.moe source used by runOnce, built from the environment on first use. */
+export function sekaiFetcher(cfg: DownloaderConfig): SekaiFn {
+  return async ({ candidates, artists, pjsk, dest, dryRun }) => {
+    sekaiClient ??= new PjskAssetClient(pjskAssetOptionsFromEnv())
+    try {
+      const plan = await findSekaiMv(sekaiClient, candidates, artists, pjsk)
+      if (!plan) return "not_found"
+      log.info("Selected 2DMV from the game files", { music: plan.music.id, kind: plan.kind, video: plan.video.key, vocal: plan.vocal?.caption ?? null })
+      if (dryRun) return "found"
+      await downloadSekaiMv(sekaiClient, plan, dest, cfg.maxHeight)
+      return "downloaded"
+    } catch (err: any) {
+      log.error(err instanceof PjskAssetError ? `pjsk.moe: ${err.message}` : "pjsk.moe download failed", { error: err?.message || String(err) })
+      return "failed"
+    }
+  }
+}
+
 /** One pass for the track playing now. Returns the processed track ID, or null. */
 export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Promise<{ ok: boolean; trackId: string | null; retry?: boolean }> {
   let track: CurrentTrack
@@ -316,6 +365,7 @@ export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Pro
       (url, dest) => downloadWebm(url, dest, cfg.maxHeight),
       await localizedTitles(track.id),
       stillCurrent,
+      sekaiFetcher(cfg),
     )
     log.info("Result", { status: outcome.status, apiRequests: youtube.stats.requests, cacheHits: youtube.stats.cacheHits, retries: youtube.stats.retries })
     // A search that failed says nothing about the track, so it is tried again later.
@@ -347,12 +397,8 @@ export function startWatcher(intervalSeconds: number, opts: { requirePlaying?: b
   const tick = async () => {
     try {
       cfg ??= await loadConfig(opts.dryRun)
-      const blocked = youtube.blockedUntil()
-      if (blocked) {
-        log.debug("YouTube is paused; not checking Spotify", { kind: blocked.kind, until: new Date(blocked.until).toISOString() })
-        if (!stopped) timer = setTimeout(tick, interval)
-        return
-      }
+      // No pause while YouTube is blocked: Project SEKAI songs come from pjsk.moe, and a
+      // normal song's blocked search is reported as quota_exceeded and retried later.
       const track = await getCurrentTrack(opts.requirePlaying ?? true)
       const waitingRetry = retryAt && retryAt.id === track.id && Date.now() < retryAt.at
       if (track.id !== lastId && !waitingRetry) {
