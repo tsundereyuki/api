@@ -99,6 +99,8 @@ export class YouTubeClient {
   private queue: Promise<void> = Promise.resolve()
   private lastRequestAt = 0
   private blocked: { kind: "quota" | "rate_limit"; until: number; reason: string } | null = null
+  /** Only searches are blocked: "Search queries per day" is a separate, much smaller quota. */
+  private searchBlocked: { until: number; reason: string } | null = null
   /** HTTP requests actually sent (retries included), cache hits and misses. */
   readonly stats = { requests: 0, cacheHits: 0, cacheMisses: 0, retries: 0 }
 
@@ -119,18 +121,24 @@ export class YouTubeClient {
     }
   }
 
-  /** When requests are blocked by quota or rate limiting: the reason and until when. */
-  blockedUntil(): { kind: "quota" | "rate_limit"; until: number } | null {
+  /**
+   * When requests are blocked by quota or rate limiting: the reason and until when.
+   * scope "search" also reports the search-only daily quota.
+   */
+  blockedUntil(scope: "all" | "search" = "all"): { kind: "quota" | "rate_limit"; until: number } | null {
     if (this.blocked && this.blocked.until <= this.now()) this.blocked = null
-    return this.blocked ? { kind: this.blocked.kind, until: this.blocked.until } : null
+    if (this.searchBlocked && this.searchBlocked.until <= this.now()) this.searchBlocked = null
+    if (this.blocked) return { kind: this.blocked.kind, until: this.blocked.until }
+    if (scope === "search" && this.searchBlocked) return { kind: "quota", until: this.searchBlocked.until }
+    return null
   }
 
   clearCache(): void {
     this.cache.clear()
   }
 
-  private assertNotBlocked(): void {
-    const b = this.blockedUntil()
+  private assertNotBlocked(endpoint: string): void {
+    const b = this.blockedUntil(endpoint === "search" ? "search" : "all")
     if (b) {
       const when = new Date(b.until).toISOString()
       throw new YouTubeQuotaError(
@@ -181,7 +189,7 @@ export class YouTubeClient {
 
   private async request(endpoint: string, params: Record<string, string>): Promise<any> {
     for (let attempt = 0; ; attempt++) {
-      this.assertNotBlocked()
+      this.assertNotBlocked(endpoint)
       const key = this.key()
       if (!key) throw new YouTubeError("Set YOUTUBE_API_KEY in .env")
       const wait = this.lastRequestAt + this.opts.minIntervalMs - this.now()
@@ -213,6 +221,12 @@ export class YouTubeClient {
       const perMinute = reason === "quotaExceeded" && /per\s+minute/i.test(message)
       if (!perMinute && (reason === "quotaExceeded" || reason === "dailyLimitExceeded")) {
         const until = nextQuotaReset(this.now())
+        if (endpoint === "search" && /search\s+queries/i.test(message)) {
+          // Only the search quota (100 a day by default) is used up: other requests still work.
+          this.searchBlocked = { until, reason }
+          log.error("YouTube daily search quota exhausted; no more searches until the reset", { until: new Date(until).toISOString() })
+          throw new YouTubeQuotaError(`YouTube daily search quota exhausted (${reason})`, "quota", until)
+        }
         this.blocked = { kind: "quota", until, reason }
         log.error("YouTube daily quota exhausted; no more requests until the reset", { until: new Date(until).toISOString(), requests: this.stats.requests })
         throw new YouTubeQuotaError(`YouTube daily quota exhausted (${reason})`, "quota", until)
@@ -254,6 +268,27 @@ export class YouTubeClient {
     }
     log.info("YouTube search results", { q: query, count: videos.length, apiRequests: this.stats.requests, cacheHits: this.stats.cacheHits })
     return videos
+  }
+
+  /**
+   * One page (up to 50) of a channel's uploads, newest first: playlistItems costs 1 unit from
+   * "Queries per day" instead of 100 and no search quota. Not cached here (see uploads.ts).
+   */
+  async uploadsPage(channelId: string, pageToken?: string): Promise<{ videos: Video[]; next: string | null; total: number | null }> {
+    if (!/^UC[\w-]{22}$/.test(channelId)) throw new YouTubeError(`not a channel id: ${channelId}`)
+    const params: Record<string, string> = { part: "snippet", playlistId: `UU${channelId.slice(2)}`, maxResults: "50" }
+    if (pageToken) params.pageToken = pageToken
+    const data = await this.enqueue(() => this.request("playlistItems", params))
+    const videos: Video[] = []
+    for (const item of data?.items ?? []) {
+      const sn = item?.snippet
+      const id = sn?.resourceId?.videoId
+      const title = sn?.title
+      // Removed videos stay in the playlist as "Private video" / "Deleted video" without an owner.
+      if (typeof id !== "string" || typeof title !== "string" || !sn?.videoOwnerChannelId) continue
+      videos.push({ id, title, channelId: sn.videoOwnerChannelId, channelTitle: sn.videoOwnerChannelTitle ?? sn.channelTitle ?? "" })
+    }
+    return { videos, next: typeof data?.nextPageToken === "string" ? data.nextPageToken : null, total: data?.pageInfo?.totalResults ?? null }
   }
 
   async channelIdForHandle(handle: string): Promise<string | null> {
