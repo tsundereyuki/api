@@ -3,7 +3,7 @@
  * as WebM, and selects it in background_use.json.
  *
  *   Normal songs:   data/{song} - {artists}.webm
- *   Project SEKAI:  data/pjsk/2dmv/… (sekai.best, else YouTube) first, then data/pjsk/3dmv/… when an official 3DMV exists
+ *   Project SEKAI:  data/pjsk/2dmv/… (pjsk.moe game files, else YouTube) first, then data/pjsk/3dmv/… when an official 3DMV exists
  */
 import { readFile, stat } from "node:fs/promises"
 import { join, resolve } from "node:path"
@@ -14,7 +14,7 @@ import { downloadWebm } from "./download"
 import { CONFIDENT_SCORE, PJSK_CHARACTERS, cleanTitle, detectPjsk, normalizeForMatch, selectNormalMv, selectPjskMv, titleCandidates, videoUrl, type Choice, type Evaluation, type PjskInfo, type Video } from "./match"
 import { buildSelection, writeSelection, type Selection } from "./selection"
 import { TrackNotIdentified, getCurrentTrack, localizedTitles, type CurrentTrack } from "./spotify"
-import { SekaiBestClient, SekaiBestError, downloadSekaiMv, findSekaiMv, sekaiBestOptionsFromEnv } from "./sekaibest"
+import { PjskAssetClient, PjskAssetError, downloadSekaiMv, findSekaiMv, pjskAssetOptionsFromEnv } from "./pjskmoe"
 import { YouTubeError, YouTubeQuotaError, loadOfficialChannels, searchYouTube, youtube } from "./youtube"
 
 const log = createLogger("Downloader")
@@ -22,12 +22,12 @@ const log = createLogger("Downloader")
 export type SearchFn = (query: string, channelId: string | null) => Promise<Video[]>
 export type DownloadFn = (url: string, dest: string) => Promise<string>
 /**
- * Fetches a Project SEKAI 2DMV from sekai.best into dest. "found" is a dry run's hit; "failed"
- * means sekai.best could not be used, so the YouTube search runs instead.
+ * Fetches a Project SEKAI 2DMV from the game's files (pjsk.moe) into dest. "found" is a dry
+ * run's hit; "failed" means the files could not be fetched, so the YouTube search runs instead.
  */
 export type SekaiFn = (req: { candidates: string[]; artists: string[]; pjsk: PjskInfo; dest: string; dryRun: boolean }) => Promise<"downloaded" | "found" | "not_found" | "failed">
 
-export const PJSK_SOURCES = ["sekaibest", "youtube"] as const
+export const PJSK_SOURCES = ["pjskmoe", "youtube"] as const
 export type PjskSource = (typeof PJSK_SOURCES)[number]
 
 export interface DownloaderConfig {
@@ -39,7 +39,7 @@ export interface DownloaderConfig {
   officialChannels: string[]
   titleAliases: Record<string, string[]>
   dryRun: boolean
-  /** Where Project SEKAI 2DMVs come from, in order (PJSK_MV_SOURCES). 3DMVs are only on YouTube. */
+  /** Where Project SEKAI 2DMVs come from, in order (PJSK_MV_SOURCES). 3DMVs always come from YouTube. */
   pjskSources?: PjskSource[]
 }
 
@@ -68,11 +68,11 @@ export async function loadConfig(dryRun = false): Promise<DownloaderConfig> {
   } catch (err: any) {
     if (err?.code !== "ENOENT") log.warn("Ignoring title_aliases.json: invalid JSON", { error: err?.message })
   }
-  const pjskSources = (process.env.PJSK_MV_SOURCES || "sekaibest,youtube")
+  const pjskSources = (process.env.PJSK_MV_SOURCES || "pjskmoe,youtube")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean)
-  for (const s of pjskSources) if (!(PJSK_SOURCES as readonly string[]).includes(s)) throw new Error(`PJSK_MV_SOURCES: unknown source "${s}" (use sekaibest, youtube)`)
+  for (const s of pjskSources) if (!(PJSK_SOURCES as readonly string[]).includes(s)) throw new Error(`PJSK_MV_SOURCES: unknown source "${s}" (use pjskmoe, youtube)`)
   const channelsFile = resolve(process.env.PJSK_OFFICIAL_CHANNELS_FILE || join("config", "official_channels.json"))
   return {
     dataDir: getBackgroundDataDir(),
@@ -240,10 +240,10 @@ export async function processTrack(
         log.info(`${mv.toUpperCase()} already downloaded`, { file: target.split("/").pop() })
         continue
       }
-      if (mv === "2dmv" && sekai && sources.includes("sekaibest")) {
+      if (mv === "2dmv" && sekai && sources.includes("pjskmoe")) {
         const r = await sekai({ candidates, artists: track.artists, pjsk, dest: target, dryRun: cfg.dryRun })
         if (r === "downloaded" || r === "found") continue
-        log.info(r === "failed" ? "sekai.best failed; searching YouTube" : "Not on sekai.best; searching YouTube")
+        log.info(r === "failed" ? "pjsk.moe download failed; searching YouTube" : "No 2DMV in the game files; searching YouTube")
       }
       if (!sources.includes("youtube")) continue
       if (channels.length === 0) continue
@@ -310,21 +310,21 @@ export async function processTrack(
   return { status: changed ? "selected" : "unchanged", selection, downloaded }
 }
 
-let sekaiClient: SekaiBestClient | null = null
+let sekaiClient: PjskAssetClient | null = null
 
-/** The sekai.best source used by runOnce, built from the environment on first use. */
+/** The pjsk.moe source used by runOnce, built from the environment on first use. */
 export function sekaiFetcher(cfg: DownloaderConfig): SekaiFn {
   return async ({ candidates, artists, pjsk, dest, dryRun }) => {
-    sekaiClient ??= new SekaiBestClient(sekaiBestOptionsFromEnv())
+    sekaiClient ??= new PjskAssetClient(pjskAssetOptionsFromEnv())
     try {
       const plan = await findSekaiMv(sekaiClient, candidates, artists, pjsk)
       if (!plan) return "not_found"
-      log.info("Selected 2DMV from sekai.best", { page: plan.page, kind: plan.kind, video: plan.videoUrl, vocal: plan.vocal?.caption ?? null })
+      log.info("Selected 2DMV from the game files", { music: plan.music.id, kind: plan.kind, video: plan.video.key, vocal: plan.vocal?.caption ?? null })
       if (dryRun) return "found"
       await downloadSekaiMv(sekaiClient, plan, dest, cfg.maxHeight)
       return "downloaded"
     } catch (err: any) {
-      log.error(err instanceof SekaiBestError ? `sekai.best: ${err.message}` : "sekai.best download failed", { error: err?.message || String(err) })
+      log.error(err instanceof PjskAssetError ? `pjsk.moe: ${err.message}` : "pjsk.moe download failed", { error: err?.message || String(err) })
       return "failed"
     }
   }
