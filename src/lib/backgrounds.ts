@@ -195,7 +195,69 @@ async function findLooseMatch(song: string, artist: string, pjsk: PjskMvType | n
       return found
     }
   }
-  return findByArtists(song, artist, names, dir, dataDir)
+  return (await findByArtists(song, artist, names, dir, dataDir)) ?? findNearTitle(song, artist, names, dir, dataDir)
+}
+
+/**
+ * Whether two titles are one letter apart: one changed, added or dropped. A digit never
+ * counts as that letter, so "Part 1" stays apart from "Part 2".
+ */
+export function oneLetterApart(a: string, b: string): boolean {
+  const x = [...a]
+  const y = [...b]
+  if (Math.abs(x.length - y.length) > 1) return false
+  let start = 0
+  while (start < x.length && start < y.length && x[start] === y[start]) start++
+  let endX = x.length
+  let endY = y.length
+  while (endX > start && endY > start && x[endX - 1] === y[endY - 1]) {
+    endX--
+    endY--
+  }
+  const changed = [...x.slice(start, endX), ...y.slice(start, endY)]
+  if (changed.length === 0 || endX - start > 1 || endY - start > 1) return false
+  return !changed.some((c) => /\p{N}/u.test(c))
+}
+
+/** The shortest title (in characters) a one-letter difference is accepted for. */
+const NEAR_TITLE_MIN = 4
+
+/**
+ * The same song spelled a little differently, as happens with Thai titles: Spotify has
+ * "ล็อกเป้า" where the file has "ล็อคเป้า". The file must credit exactly the requested
+ * artists, its title must be one letter off (see oneLetterApart), and it must be the only
+ * such file; anything less certain finds nothing.
+ */
+async function findNearTitle(song: string, artist: string, names: string[], dir: string, dataDir: string): Promise<BackgroundFile | null> {
+  const title = looseStem(normalizeNamePart(cleanTitle(normalizeNamePart(song))))
+  const wanted = new Set(looseArtists(normalizeNamePart(artist)))
+  if ([...title].length < NEAR_TITLE_MIN || wanted.size === 0) return null
+  const sameArtists = (part: string) => {
+    const theirs = looseArtists(part)
+    return theirs.length === wanted.size && theirs.every((a) => wanted.has(a))
+  }
+  const matches = new Map<string, { name: string; ext: ServedExtension }>()
+  for (const name of names) {
+    const ext = SERVED_EXTENSIONS.find((e) => name.endsWith(e))
+    if (!ext || name.startsWith(".")) continue
+    const stem = looseStem(name.slice(0, -ext.length))
+    // Titles may contain " - " themselves: try every split.
+    for (let at = stem.indexOf(" - "); at !== -1; at = stem.indexOf(" - ", at + 1)) {
+      const theirTitle = stem.slice(0, at)
+      if (!sameArtists(stem.slice(at + 3)) || !oneLetterApart(title, theirTitle)) continue
+      const best = matches.get(stem)
+      if (!best || SERVED_EXTENSIONS.indexOf(ext) < SERVED_EXTENSIONS.indexOf(best.ext)) matches.set(stem, { name, ext })
+      break
+    }
+  }
+  if (matches.size !== 1) {
+    if (matches.size > 1) log.info("Several backgrounds are one letter off; using none", { song, artist, files: [...matches.values()].map((m) => m.name) })
+    return null
+  }
+  const [only] = matches.values()
+  const found = await findFile(join(dir, only.name), dataDir, SERVED_BACKGROUND_TYPES[only.ext])
+  if (found) log.info("Background found with the title spelled a little differently", { song, artist, file: only.name })
+  return found
 }
 
 const looseArtists = (artists: string): string[] =>
