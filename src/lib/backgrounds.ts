@@ -13,6 +13,7 @@ import { createLogger } from "./logger"
  *   data/pjsk/3dmv/{song} - {artist}.webm
  *   data/background_use.json         your selection, never written by the API (BACKGROUND_USE_FILE overrides)
  *   data/background_auto.json        the downloader's selection (BACKGROUND_AUTO_FILE overrides)
+ *   data/additional_allowed_channel.json   extra YouTube channels you trust (src/lib/bgdl/allowed-channels.ts)
  *
  * The API and the background downloader (src/lib/bgdl) both use these file-name rules,
  * checked against test/fixtures/background-filenames.json.

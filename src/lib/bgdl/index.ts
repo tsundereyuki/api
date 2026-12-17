@@ -15,6 +15,7 @@ import { createLogger } from "../logger"
 import { SpotifyApiError, SpotifyAuthError, SpotifyConfigError } from "../spotify"
 import { downloadWebm } from "./download"
 import { CONFIDENT_SCORE, PJSK_CHARACTERS, cleanTitle, detectPjsk, normalizeForMatch, selectNormalMv, selectPjskMv, titleCandidates, videoUrl, type Choice, type Evaluation, type PjskInfo, type Video } from "./match"
+import { NO_ALLOWED_CHANNELS, loadAllowedChannels, type AllowedChannels } from "./allowed-channels"
 import { PjskDbClient, pjskDbOptionsFromEnv, type PjskSong } from "./pjskmoe"
 import { buildSelection, writeSelection, type Selection } from "./selection"
 import { TrackNotIdentified, getCurrentTrack, localizedTitles, type CurrentTrack } from "./spotify"
@@ -34,6 +35,8 @@ export interface DownloaderConfig {
   preferredMv: PjskMvType
   maxHeight: number
   officialChannels: string[]
+  /** Extra channels from data/additional_allowed_channel.json, re-read on every run. */
+  allowedChannels?: AllowedChannels
   titleAliases: Record<string, string[]>
   dryRun: boolean
 }
@@ -230,7 +233,8 @@ export async function processTrack(
 
   if (pjsk.isPjsk) {
     log.info("Project SEKAI song detected", { units: pjsk.units, characters: pjsk.characters })
-    const channels = [...cfg.officialChannels].sort()
+    const allowed = cfg.allowedChannels ?? NO_ALLOWED_CHANNELS
+    const channels = [...new Set([...cfg.officialChannels, ...allowed.pjsk])].sort()
     if (channels.length === 0) log.error("No official Project SEKAI channels configured; refusing to download unverified MVs")
     const ignore = [...track.artists, ...pjsk.units, ...pjsk.characters, ...Object.values(PJSK_CHARACTER_KANJI(pjsk.characters))]
     const base = cleanTitle(song)
@@ -285,7 +289,15 @@ export async function processTrack(
     else {
       const queries = normalQueries(cleanTitle(song), track.artists, altTitles.map(cleanTitle))
       log.info("Music video search plan", { queries })
-      const found = await findVideo(search, queries, [null], (r) => selectNormalMv(r, candidates, track.artists, note))
+      const allowed = (cfg.allowedChannels ?? NO_ALLOWED_CHANNELS).normal
+      const pick = (r: Video[]) => selectNormalMv(r, candidates, track.artists, note, allowed)
+      let found = await findVideo(search, queries, [null], pick)
+      if (!found.video && !found.error && allowed.length) {
+        // Nothing from the artist: search the channels in additional_allowed_channel.json.
+        const direct = dedupeTerms([queries[0]!, cleanTitle(song)])
+        log.info("Searching the additional allowed channels", { channels: allowed.length, queries: direct })
+        found = await findVideo(search, direct, allowed, pick)
+      }
       if (found.video) await fetchVideo(dest, found, "music video")
       else if (found.error) {
         searchError = found.error
@@ -338,6 +350,8 @@ export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Pro
     }
     throw err
   }
+  // Re-read on every run, so edits to additional_allowed_channel.json apply without a restart.
+  cfg.allowedChannels = await loadAllowedChannels(undefined, (h) => youtube.channelIdForHandle(h))
   log.info("Current Spotify track", { title: track.title, artists: track.artistString, id: track.id, playing: track.isPlaying })
 
   const stillCurrent = async () => {
