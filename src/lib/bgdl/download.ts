@@ -1,13 +1,15 @@
 /**
  * Downloads a YouTube video as WebM by running the yt-dlp binary (YT_DLP_PATH, default
- * "yt-dlp") with FFmpeg. VP9 + Opus is preferred. The file is written to a private staging
- * folder and moved into place only when complete, so a background path never points at a
- * partial file.
+ * "yt-dlp") with FFmpeg. VP9 + Opus is preferred. The index (Cues) is then moved to the
+ * front, so browsers can seek without fetching the end of the file first. The file is
+ * written to a private staging folder and moved into place only when complete, so a
+ * background path never points at a partial file.
  */
 import { spawn } from "node:child_process"
 import { mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import { createLogger } from "../logger"
+import { moveCuesToFront } from "./cues"
 
 const log = createLogger("Download")
 
@@ -113,7 +115,8 @@ export async function downloadWebm(url: string, dest: string, maxHeight = 1080):
     const out = join(staging, "video.webm")
     const info = await stat(out).catch(() => null)
     if (!info || info.size === 0) throw new DownloadError("yt-dlp did not produce a WebM file")
-    await rename(out, dest)
+    const indexed = join(staging, "indexed.webm")
+    await rename((await moveCuesToFront(out, indexed)) ? indexed : out, dest)
     log.info("Download complete", { file: label, size: `${(info.size / 1048576).toFixed(1)} MiB`, seconds: ((Date.now() - started) / 1000).toFixed(1) })
     return dest
   } finally {

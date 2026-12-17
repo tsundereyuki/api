@@ -237,6 +237,20 @@ async function findByArtists(song: string, artist: string, names: string[], dir:
   return found
 }
 
+/**
+ * A background by its folder and exact file name, as /v3/background/file links to it.
+ * Null for a name that isn't a plain served file name, or a file findBackground would refuse.
+ */
+export async function findBackgroundByName(pjsk: PjskMvType | null, name: string): Promise<BackgroundFile | null> {
+  const ext = SERVED_EXTENSIONS.find((e) => name.endsWith(e))
+  if (!ext || name.length <= ext.length || name.startsWith(".") || /[/\\\u0000]/.test(name)) return null
+  const dataDir = getBackgroundDataDir()
+  const dir = resolve(backgroundDir(pjsk, dataDir))
+  const file = resolve(dir, name)
+  if (!file.startsWith(dir + sep) || file.slice(dir.length + 1) !== name) return null
+  return findFile(file, dataDir, SERVED_BACKGROUND_TYPES[ext])
+}
+
 async function findFile(candidate: string, dataDir: string, contentType: string): Promise<BackgroundFile | null> {
   const name = candidate.slice(candidate.lastIndexOf(sep) + 1)
   log.debug("Looking up background", { file: name })
