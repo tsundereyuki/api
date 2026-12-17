@@ -12,9 +12,10 @@
  *   }
  *
  * Each entry has an "id" (UC…) or a "handle" (@name, resolved through the YouTube API).
- * Normal songs: uploads from these channels are accepted when their title has the song and an
- * artist, and the channels are searched directly when nothing else is found.
- * "pjsk": true also trusts the channel for Project SEKAI MVs (still only marked 2DMV/3DMV).
+ * These channels are a fallback only: when the normal search (the artist's own channels) finds
+ * nothing, the same queries are run on them, and an upload is accepted when its title has the
+ * song and an artist. "pjsk": true does the same for Project SEKAI after the official channels
+ * find nothing (uploads still need the 2DMV/3DMV marker).
  *
  * The file is read again on every run, so edits apply without a restart. The downloader never
  * writes it; a missing file means no extra channels.

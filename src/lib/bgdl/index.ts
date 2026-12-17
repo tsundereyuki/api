@@ -233,8 +233,8 @@ export async function processTrack(
 
   if (pjsk.isPjsk) {
     log.info("Project SEKAI song detected", { units: pjsk.units, characters: pjsk.characters })
-    const allowed = cfg.allowedChannels ?? NO_ALLOWED_CHANNELS
-    const channels = [...new Set([...cfg.officialChannels, ...allowed.pjsk])].sort()
+    const extra = (cfg.allowedChannels ?? NO_ALLOWED_CHANNELS).pjsk.filter((id) => !cfg.officialChannels.includes(id))
+    const channels = [...cfg.officialChannels].sort()
     if (channels.length === 0) log.error("No official Project SEKAI channels configured; refusing to download unverified MVs")
     const ignore = [...track.artists, ...pjsk.units, ...pjsk.characters, ...Object.values(PJSK_CHARACTER_KANJI(pjsk.characters))]
     const base = cleanTitle(song)
@@ -256,7 +256,7 @@ export async function processTrack(
         log.info(`${mv.toUpperCase()} already downloaded`, { file: target.split("/").pop() })
         continue
       }
-      if (channels.length === 0) continue
+      if (channels.length === 0 && extra.length === 0) continue
       if (searchError instanceof YouTubeQuotaError) {
         log.warn(`Skipping the ${mv.toUpperCase()} search: YouTube is blocked`, { reason: searchError.message })
         continue
@@ -264,7 +264,14 @@ export async function processTrack(
       const label = mv.toUpperCase()
       const queries = dbSong ? pjskSongQueries(dbSong, mv) : pjskQueries(base, mv, pjsk, altTitles.map(cleanTitle))
       log.info(`${label} search plan`, { queries, pjskMoe: dbSong ? dbSong.id : null })
-      const found = await findVideo(search, queries, channels, (r) => selectPjskMv(r, mv, pjskCandidates, channels, note, ignore))
+      let found = channels.length
+        ? await findVideo(search, queries, channels, (r) => selectPjskMv(r, mv, pjskCandidates, channels, note, ignore))
+        : { video: null, reason: "no official channels configured", queries: 0 }
+      if (!found.video && !found.error && extra.length) {
+        // Only after the official channels found nothing: the same queries on the extra channels.
+        log.info(`No ${label} on the official channels; searching the additional allowed channels`, { channels: extra.length })
+        found = await findVideo(search, queries, extra, (r) => selectPjskMv(r, mv, pjskCandidates, extra, note, ignore))
+      }
       if (found.video) await fetchVideo(target, found, label)
       else if (found.error) {
         searchError = found.error
@@ -290,13 +297,12 @@ export async function processTrack(
       const queries = normalQueries(cleanTitle(song), track.artists, altTitles.map(cleanTitle))
       log.info("Music video search plan", { queries })
       const allowed = (cfg.allowedChannels ?? NO_ALLOWED_CHANNELS).normal
-      const pick = (r: Video[]) => selectNormalMv(r, candidates, track.artists, note, allowed)
-      let found = await findVideo(search, queries, [null], pick)
+      // The normal search accepts only the artist's own channels.
+      let found: FindResult = await findVideo(search, queries, [null], (r) => selectNormalMv(r, candidates, track.artists, note))
       if (!found.video && !found.error && allowed.length) {
-        // Nothing from the artist: search the channels in additional_allowed_channel.json.
-        const direct = dedupeTerms([queries[0]!, cleanTitle(song)])
-        log.info("Searching the additional allowed channels", { channels: allowed.length, queries: direct })
-        found = await findVideo(search, direct, allowed, pick)
+        // Only when that found nothing: the same queries on the channels in additional_allowed_channel.json.
+        log.info("No music video from the artist; searching the additional allowed channels", { channels: allowed.length, queries })
+        found = await findVideo(search, queries, allowed, (r) => selectNormalMv(r, candidates, track.artists, note, allowed))
       }
       if (found.video) await fetchVideo(dest, found, "music video")
       else if (found.error) {
