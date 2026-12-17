@@ -13,8 +13,15 @@ const fixture = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "backg
   invalid: { name: string; song: string; artist: string }[]
 }
 
-const get = (path: string, headers: Record<string, string> = {}, method = "GET") =>
+const request = (path: string, headers: Record<string, string> = {}, method = "GET") =>
   app.handle(new Request(`http://localhost${path}`, { method, headers }))
+
+/** Like a browser: follows /v3/background's redirect to the file's own URL. */
+async function get(path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Response> {
+  let res = await request(path, headers, method)
+  for (let hops = 0; hops < 3 && res.status === 302; hops++) res = await request(res.headers.get("location")!, headers, method)
+  return res
+}
 
 const bgUrl = (song: string, artist: string, pjsk?: string) =>
   `/v3/background?songName=${encodeURIComponent(song)}&artist=${encodeURIComponent(artist)}${pjsk !== undefined ? `&pjsk=${encodeURIComponent(pjsk)}` : ""}`
@@ -101,7 +108,7 @@ describe("GET /v3/background", () => {
     expect(res.headers.get("accept-ranges")).toBe("bytes")
     expect(res.headers.get("content-length")).toBe("4096")
     expect(res.headers.get("access-control-allow-origin")).toBe("*")
-    expect(res.headers.get("cache-control")).toContain("must-revalidate")
+    expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
     expect(res.headers.get("etag")).toBeTruthy()
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes)
   })
@@ -186,6 +193,51 @@ describe("GET /v3/background", () => {
     expect((await get("/v3/background?songName=A")).status).toBe(400)
     expect((await get(bgUrl(" ", "A"))).status).toBe(400)
     expect((await get(bgUrl("x".repeat(501), "A"))).status).toBe(400)
+  })
+
+  it("redirects to a cacheable file URL that ends in the file's extension", async () => {
+    const res = await request(bgUrl("Example Song", "Example Artist"))
+    expect(res.status).toBe(302)
+    expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(res.headers.get("access-control-allow-origin")).toBe("*")
+    const location = res.headers.get("location")!
+    expect(location).toMatch(/^\/v3\/background\/file\/[0-9a-f]+-[0-9a-f]+\/normal\/Example%20Song%20-%20Example%20Artist\.webm$/)
+    const pjsk = (await request(bgUrl("命に嫌われている。", "25時、ナイトコードで。, Leo/need", "2dmv"))).headers.get("location")!
+    expect(pjsk).toContain("/2dmv/")
+    expect(pjsk).toEndWith(".webm")
+    const mp4 = (await request(bgUrl("DAYBREAK FRONTLINE", "Vivid BAD SQUAD", "2dmv"))).headers.get("location")!
+    expect(mp4).toEndWith(".mp4")
+    // HEAD is redirected the same way.
+    expect((await request(bgUrl("Example Song", "Example Artist"), {}, "HEAD")).headers.get("location")).toBe(location)
+  })
+
+  it("gives a replaced file a new URL, and sends the old one on to it", async () => {
+    put("Replaced - Song.webm", "first")
+    const first = (await request(bgUrl("Replaced", "Song"))).headers.get("location")!
+    put("Replaced - Song.webm", "second version")
+    const second = (await request(bgUrl("Replaced", "Song"))).headers.get("location")!
+    expect(second).not.toBe(first)
+    const old = await request(first)
+    expect([old.status, old.headers.get("location")]).toEqual([302, second])
+    expect(await (await get(first)).text()).toBe("second version")
+  })
+
+  it("serves file URLs only for real files inside their folder", async () => {
+    const version = (await request(bgUrl("Example Song", "Example Artist"))).headers.get("location")!.split("/")[4]
+    for (const path of [
+      `/v3/background/file/${version}/normal/Missing%20-%20Nobody.webm`,
+      `/v3/background/file/${version}/normal/Link%20-%20Out.webm`,
+      `/v3/background/file/${version}/normal/Empty%20-%20File.webm`,
+      `/v3/background/file/${version}/normal/..%2Fsecret%2Fsecret.webm`,
+      `/v3/background/file/${version}/normal/background_use.json`,
+      `/v3/background/file/${version}/4dmv/Example%20Song%20-%20Example%20Artist.webm`,
+      `/v3/background/file/${version}/normal/Example%20Song%20-%20Example%20Artist.webm/extra`,
+      `/v3/background/file/${version}/normal/.hidden.webm`,
+    ]) {
+      const res = await request(path)
+      expect(res.status).toBeGreaterThanOrEqual(400)
+      expect(await res.text()).not.toContain("top secret")
+    }
   })
 
   it("never touches existing MP4 files", async () => {

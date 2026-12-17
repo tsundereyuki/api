@@ -8,6 +8,7 @@
     "start": "bun run src/server.ts",
     "test": "bun test",
     "download-bg": "bun run src/download-background.ts",
+    "optimize-bg": "bun run src/optimize-backgrounds.ts",
     "deploy": "vercel deploy --prod"
   },
   "dependencies": {

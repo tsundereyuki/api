@@ -4,6 +4,7 @@ import {
   MAX_FIELD_LENGTH,
   PJSK_MV_TYPES,
   findBackground,
+  findBackgroundByName,
   parsePjskType,
   readBackgroundUse,
   getBackgroundAutoFile,
@@ -21,8 +22,16 @@ const CORS_HEADERS = {
   "access-control-allow-origin": "*",
   "access-control-expose-headers": "Accept-Ranges, Content-Range, Content-Length, ETag, Last-Modified",
 }
-/** Browsers revalidate after a minute (cheap 304 via ETag), so a replaced file shows up quickly. */
-const VIDEO_CACHE_CONTROL = "public, max-age=60, must-revalidate"
+/**
+ * The file URLs carry the file's version (size and modification time), so a replaced
+ * file gets a new URL: browsers and Cloudflare can keep each one for good.
+ */
+const VIDEO_CACHE_CONTROL = "public, max-age=31536000, immutable"
+/** The lookup's answer (which file, which version) must always be fresh. */
+const REDIRECT_CACHE_CONTROL = "no-store"
+/** In a file URL, the folder of normal (non-Project SEKAI) backgrounds. */
+const NORMAL_FOLDER = "normal"
+const FILE_PATH_PREFIX = "/v3/background/file/"
 
 function jsonError(status: number, error: string, extra: Record<string, unknown> = {}): Response {
   return new Response(JSON.stringify({ success: false, error, ...extra }), {
@@ -59,8 +68,28 @@ export function parseRange(header: string | null, size: number): ByteRange | nul
   return { start, end }
 }
 
+/** "{size}-{mtime}" in hex: changes whenever the file is replaced. */
+function versionOf(file: BackgroundFile): string {
+  return `${file.size.toString(16)}-${Math.floor(file.mtimeMs).toString(16)}`
+}
+
 function etagFor(file: BackgroundFile): string {
-  return `W/"${file.size.toString(16)}-${Math.floor(file.mtimeMs).toString(16)}"`
+  return `W/"${versionOf(file)}"`
+}
+
+/**
+ * Where a background is served from: /v3/background/file/{version}/{2dmv|3dmv|normal}/{file name}.
+ * The path ends in .webm or .mp4, which Cloudflare caches by default, unlike /v3/background?….
+ */
+export function backgroundFileUrl(file: BackgroundFile, pjsk: PjskMvType | null): string {
+  return `${FILE_PATH_PREFIX}${versionOf(file)}/${pjsk ?? NORMAL_FOLDER}/${encodeURIComponent(file.name)}`
+}
+
+function redirectTo(location: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: { ...CORS_HEADERS, location, "cache-control": REDIRECT_CACHE_CONTROL },
+  })
 }
 
 function contentDisposition(name: string): string {
@@ -150,6 +179,29 @@ async function handleBackground(request: Request, query: BackgroundQuery, headOn
       pjsk: valid.pjsk,
     })
   }
+  // Sent on to the file's own URL, which can be cached.
+  return redirectTo(backgroundFileUrl(file, valid.pjsk))
+}
+
+/** Serves /v3/background/file/{version}/{folder}/{name}; an old version is sent on to the current one. */
+async function handleBackgroundFile(request: Request, headOnly: boolean): Promise<Response> {
+  const parts = new URL(request.url).pathname.slice(FILE_PATH_PREFIX.length).split("/")
+  if (parts.length !== 3) return jsonError(404, "Background not found")
+  let name: string
+  try {
+    name = decodeURIComponent(parts[2]!)
+  } catch {
+    return jsonError(400, "Invalid file name")
+  }
+  const [version, folder] = parts as [string, string]
+  const pjsk = folder === NORMAL_FOLDER ? null : parsePjskType(folder)
+  if (pjsk === undefined || (folder !== NORMAL_FOLDER && !pjsk)) return jsonError(404, "Background not found")
+  const file = await findBackgroundByName(pjsk, name)
+  if (!file) return jsonError(404, "Background not found")
+  if (version !== versionOf(file)) {
+    log.debug("Old background version requested; redirecting", { file: file.name })
+    return redirectTo(backgroundFileUrl(file, pjsk))
+  }
   return serveFile(request, file, headOnly)
 }
 
@@ -166,8 +218,10 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
     detail: {
       summary: "Background video",
       description:
-        "Streams the background for a song inline: the downloaded WebM (`video/webm`), or an MP4 (`video/mp4`) when there is no WebM. Supports HTTP Range requests for seeking, " +
-        "and ETag / Last-Modified revalidation. Files live in `data/{song} - {artist}.webm` (or `.mp4`), or `data/pjsk/{2dmv|3dmv}/…` " +
+        "Finds the background for a song and redirects (302) to the file's own URL, `/v3/background/file/{version}/{folder}/{file name}`, " +
+        "which streams it inline: the downloaded WebM (`video/webm`), or an MP4 (`video/mp4`) when there is no WebM. " +
+        "That URL changes whenever the file does, so it is cached for good (by browsers and Cloudflare); it supports HTTP Range requests " +
+        "for seeking. Files live in `data/{song} - {artist}.webm` (or `.mp4`), or `data/pjsk/{2dmv|3dmv}/…` " +
         "with `pjsk`. Returns 404 when the background has not been downloaded.",
       tags: ["Background"],
     },
@@ -177,6 +231,16 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
     detail: { hide: true },
     query: backgroundQuery,
   })
+  .get("/background/file/*", ({ request }) => handleBackgroundFile(request, false), {
+    detail: {
+      summary: "Background video file",
+      description:
+        "A background file, by the URL `/v3/background` redirects to. Cached for good (the URL changes with the file); " +
+        "an old version redirects to the current one. Supports HTTP Range requests and ETag revalidation.",
+      tags: ["Background"],
+    },
+  })
+  .head("/background/file/*", ({ request }) => handleBackgroundFile(request, true), { detail: { hide: true } })
   .get(
     "/usebg",
     async () => {
