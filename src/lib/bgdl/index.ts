@@ -133,10 +133,22 @@ export function pjskSongQueries(song: Pick<PjskSong, "title" | "titleEn">, mv: P
 }
 
 /** Queries for a normal song: "{title} {artist}", then alternative titles. */
-/** "{title} {artist} official mv" first, then without it, then alternative titles. */
+/**
+ * The title with the first two artists together, "{title} {artist1} {artist2} official mv"
+ * (a unit's MV is often on its project's channel), then with the first artist alone, then
+ * both again without "official mv", then alternative titles.
+ */
 export function normalQueries(title: string, artists: string[], altTitles: string[] = []): string[] {
-  const artist = artists[0] ?? ""
-  return dedupeTerms([`${title} ${artist} official mv`, `${title} ${artist}`, ...altTitles.slice(0, 3).map((alt) => `${alt} ${artist}`)])
+  const named = artists.map((a) => a.trim()).filter(Boolean)
+  const two = named.slice(0, 2).join(" ")
+  const first = named[0] ?? ""
+  return dedupeTerms([
+    `${title} ${two} official mv`,
+    `${title} ${first} official mv`,
+    `${title} ${two}`,
+    `${title} ${first}`,
+    ...altTitles.slice(0, 3).map((alt) => `${alt} ${first}`),
+  ])
 }
 
 export interface FindResult extends Choice {

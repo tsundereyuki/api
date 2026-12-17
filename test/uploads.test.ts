@@ -92,6 +92,38 @@ describe("yt-dlp search", () => {
   })
 })
 
+describe("yt-dlp collaboration results", () => {
+  it("reads the real uploader of a collaboration video from its page", async () => {
+    const runs: string[][] = []
+    const s = new YtDlpSearch(async (args) => {
+      runs.push(args)
+      if (args.at(-1)!.startsWith("ytsearch"))
+        return JSON.stringify({
+          entries: [
+            { id: "collab", title: "ILLUSION - 𝐌𝐚𝐬𝐪𝐮𝐞𝐫𝐚𝐝𝐞【Official Music Video】", channel: "FromILLUSION and 2 more", channel_id: null },
+            { id: "solo", title: "Masquerade", channel: "Illusion - Topic", channel_id: "UCtopic" },
+            { id: "arp", title: "Truth or Lie -「Illusion」【Official Music Video】", channel: "Algorhythm Project and 3 more", channel_is_verified: true },
+          ],
+        })
+      if (args.at(-1)!.endsWith("arp")) return JSON.stringify({ channel: "Algorhythm Project", channel_id: "UCmtuXBKrUdFlVgFUrA4Kvuw", channel_is_verified: null })
+      return JSON.stringify({ channel: "FromILLUSION", channel_id: "UC1XkonDFpaJHWDR56adXlYw", channel_is_verified: null })
+    })
+    const r = await s.search("Masquerade Illusion Algorhythm Project official mv")
+    expect(r[0]).toEqual({ id: "collab", title: "ILLUSION - 𝐌𝐚𝐬𝐪𝐮𝐞𝐫𝐚𝐝𝐞【Official Music Video】", channelId: "UC1XkonDFpaJHWDR56adXlYw", channelTitle: "FromILLUSION", verified: false })
+    expect(r[1]!.channelTitle).toBe("Illusion - Topic")
+    // Verified in the search result stays verified, though the video page does not say so.
+    expect(r[2]).toMatchObject({ channelTitle: "Algorhythm Project", channelId: "UCmtuXBKrUdFlVgFUrA4Kvuw", verified: true })
+    expect(runs.map((a) => a.at(-1))).toEqual([
+      "ytsearch20:Masquerade Illusion Algorhythm Project official mv",
+      "https://www.youtube.com/watch?v=collab",
+      "https://www.youtube.com/watch?v=arp",
+    ])
+    // An allowed channel then accepts it.
+    const allowed = ["UC1XkonDFpaJHWDR56adXlYw"]
+    expect(selectNormalMv(r, titleCandidates("Masquerade"), ["Illusion", "Algorhythm Project"], undefined, allowed).video?.id).toBe("collab")
+  })
+})
+
 describe("normal-song picks from yt-dlp results", () => {
   const r = (id: string, title: string, channelTitle: string, verified: boolean): Video => ({ id, title, channelId: "", channelTitle, verified })
   it("prefers the verified artist's MV over concerts, subtitled re-uploads and unverified namesakes", () => {

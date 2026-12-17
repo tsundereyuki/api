@@ -48,6 +48,12 @@ describe("1. DAYBREAK FRONTLINE (feat. 小豆沢こはね&白石杏&東雲彰人
     // Characters only help when no unit is credited.
     expect(pjskQueries("X", "2dmv", { units: [], characters: ["Hoshino Ichika", "Tenma Saki", "Mochizuki Honami"] })).toContain("X Hoshino Ichika Tenma Saki")
     expect(normalQueries("Example Song", ["Example Artist"], ["例の歌"])).toEqual(["Example Song Example Artist official mv", "Example Song Example Artist", "例の歌 Example Artist"])
+    expect(normalQueries("Masquerade", ["Illusion", "Algorhythm Project", "Third"])).toEqual([
+      "Masquerade Illusion Algorhythm Project official mv",
+      "Masquerade Illusion official mv",
+      "Masquerade Illusion Algorhythm Project",
+      "Masquerade Illusion",
+    ])
   })
 
   it("finds the official 2DMV and 3DMV independently and stops after a confident match", async () => {

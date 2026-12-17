@@ -66,8 +66,21 @@ function runYtDlp(args: string[]): Promise<string> {
   })
 }
 
+/** A collaboration upload: search results name it "{first channel} and {n} more". */
+const COLLAB = /\s+and\s+\d+\s+more$/i
+/** Collaboration results whose real channel is read from the video page, per search. */
+const MAX_RESOLVED = 3
+
+/** The uploading channel of one video, from `yt-dlp --dump-json {url}`. */
+export function parseYtDlpVideo(json: any): { channelId: string; channelTitle: string; verified: boolean } | null {
+  const channelTitle = String(json?.channel ?? json?.uploader ?? "")
+  if (!channelTitle) return null
+  return { channelId: typeof json?.channel_id === "string" ? json.channel_id : "", channelTitle, verified: json?.channel_is_verified === true }
+}
+
 export class YtDlpSearch {
   private readonly cache = new Map<string, { expires: number; videos: Video[] }>()
+  private readonly owners = new Map<string, ReturnType<typeof parseYtDlpVideo>>()
 
   constructor(
     private readonly run: RunFn = runYtDlp,
@@ -86,9 +99,41 @@ export class YtDlpSearch {
     } catch {
       throw new YtDlpSearchError("yt-dlp search output is not JSON")
     }
-    const videos = parseYtDlpSearch(json)
+    const videos = await this.resolveCollabs(parseYtDlpSearch(json))
     this.cache.set(key, { expires: this.now() + CACHE_TTL_MS, videos })
     return videos
+  }
+
+  /**
+   * Search results do not say who uploaded a collaboration ("FromILLUSION and 2 more": no
+   * channel id, no verification). The first few are looked up on their video page, so the
+   * usual channel rules and additional_allowed_channel.json apply to the real uploader.
+   * A lookup that fails leaves the result as it was (never counted as the artist's).
+   */
+  private async resolveCollabs(videos: Video[]): Promise<Video[]> {
+    let resolved = 0
+    const out: Video[] = []
+    for (const v of videos) {
+      if (!COLLAB.test(v.channelTitle) || resolved >= MAX_RESOLVED) {
+        out.push(v)
+        continue
+      }
+      resolved++
+      let owner = this.owners.get(v.id)
+      if (owner === undefined) {
+        try {
+          owner = parseYtDlpVideo(JSON.parse(await this.run(["--skip-download", "--dump-json", "--no-warnings", "--ignore-config", "--", `https://www.youtube.com/watch?v=${v.id}`])))
+        } catch (err: any) {
+          log.warn("Could not read the uploader of a collaboration video", { id: v.id, error: err?.message })
+          owner = null
+        }
+        this.owners.set(v.id, owner)
+      }
+      // The video page does not always show the verified badge the search result had.
+      out.push(owner ? { ...v, ...owner, verified: owner.verified || v.verified === true } : v)
+      if (owner) log.debug("Collaboration video uploader", { id: v.id, channel: owner.channelTitle, channelId: owner.channelId, verified: owner.verified })
+    }
+    return out
   }
 }
 
