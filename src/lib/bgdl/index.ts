@@ -17,6 +17,7 @@ import { downloadWebm } from "./download"
 import { CONFIDENT_SCORE, PJSK_CHARACTERS, cleanTitle, detectPjsk, normalizeForMatch, selectNormalMv, selectPjskMv, titleCandidates, videoUrl, type Choice, type Evaluation, type PjskInfo, type Video } from "./match"
 import { NO_ALLOWED_CHANNELS, loadAllowedChannels, type AllowedChannels } from "./allowed-channels"
 import { UploadsCache } from "./uploads"
+import { PjskPlaylistCache } from "./pjsk-playlists"
 import { ytdlpSearch } from "./ytdlp-search"
 import { PjskDbClient, pjskDbOptionsFromEnv, type PjskSong } from "./pjskmoe"
 import { buildSelection, writeSelection, type Selection } from "./selection"
@@ -30,6 +31,8 @@ export type DownloadFn = (url: string, dest: string) => Promise<string>
 /** Identifies a Project SEKAI song from the track's titles; null when it is not in the song list. */
 /** A channel's full upload list, newest first (see uploads.ts). */
 export type UploadsFn = (channelId: string) => Promise<Video[]>
+/** Videos of the official Project SEKAI MV playlists that can be this MV type (see pjsk-playlists.ts). */
+export type PjskPlaylistsFn = (mv: PjskMvType) => Promise<Video[]>
 export type SongLookupFn = (candidates: string[], artists: string[]) => Promise<PjskSong | null>
 
 export interface DownloaderConfig {
@@ -224,6 +227,7 @@ export async function processTrack(
   stillCurrent: () => Promise<boolean> = async () => true,
   lookupSong?: SongLookupFn,
   listUploads?: UploadsFn,
+  pjskPlaylists?: PjskPlaylistsFn,
 ): Promise<Outcome> {
   const song = track.title
   const artistString = track.artistString
@@ -301,8 +305,20 @@ export async function processTrack(
       log.info(`${label} search plan`, { queries, pjskMoe: dbSong ? dbSong.id : null })
       const pickOfficial = (r: Video[]) => selectPjskMv(r, mv, pjskCandidates, channels, note, ignore)
       const pickExtra = (r: Video[]) => selectPjskMv(r, mv, pjskCandidates, extra, note, ignore)
-      // The official channels' upload lists first; searching only when they cannot be read.
-      let found: FindResult =
+      // The official MV playlists first, then the channels' upload lists, then searching.
+      let found: FindResult | null = null
+      if (pjskPlaylists) {
+        try {
+          const pool = await pjskPlaylists(mv)
+          const playlistChannels = [...new Set(pool.map((v) => v.channelId))]
+          const choice = selectPjskMv(pool, mv, pjskCandidates, playlistChannels, note, ignore)
+          log.info(choice.video ? `Found the ${label} in the official playlists` : `No ${label} in the official playlists`, { videos: pool.length, reason: choice.reason })
+          if (choice.video) found = { ...choice, queries: 0 }
+        } catch (err: any) {
+          log.warn("Could not read the official Project SEKAI playlists", { error: err?.message })
+        }
+      }
+      found ??=
         (await fromUploads(channels, pickOfficial, "official channels'")) ??
         (channels.length ? await findVideo(search, queries, channels, pickOfficial) : { video: null, reason: "no official channels configured", queries: 0 })
       if (!found.video && !found.error && extra.length) {
@@ -383,6 +399,8 @@ export function songLookup(): SongLookupFn {
   }
 }
 
+let playlists: PjskPlaylistCache | null = null
+const playlistCache = () => (playlists ??= new PjskPlaylistCache())
 let uploadLists: UploadsCache | null = null
 const uploadsCache = () => (uploadLists ??= new UploadsCache((ch, token) => youtube.uploadsPage(ch, token)))
 
@@ -436,6 +454,7 @@ export async function runOnce(cfg: DownloaderConfig, requirePlaying = true): Pro
       stillCurrent,
       songLookup(),
       (channelId) => uploadsCache().uploads(channelId),
+      (mv) => playlistCache().videos(mv),
     )
     log.info("Result", { status: outcome.status, apiRequests: youtube.stats.requests, cacheHits: youtube.stats.cacheHits, retries: youtube.stats.retries })
     // A search that failed says nothing about the track, so it is tried again later.
