@@ -146,6 +146,8 @@ export interface Video {
   channelTitle: string
   /** Whether YouTube marks the channel verified; undefined when the source does not say (Data API). */
   verified?: boolean
+  /** The MV type known from where the video was listed (an official 2DMV or 3DMV playlist). */
+  mv?: "2dmv" | "3dmv"
 }
 
 export const videoUrl = (v: Video) => `https://www.youtube.com/watch?v=${v.id}`
@@ -275,6 +277,19 @@ function mvType(title: string): Evaluation["mv"] {
  * FRONTLINE's, carry none), best title score first. 3DMV: only uploads marked 3DMV.
  * A 3DMV is never taken for a 2DMV or the other way round.
  */
+/** Rhythm-game difficulty names: a title with one is gameplay footage, not an MV. */
+const DIFFICULTY = /(?<![\p{L}\p{N}])(?:easy|normal|hard|expert|master|append)(?![\p{L}\p{N}])/iu
+
+/** A Project SEKAI gameplay video ("[MASTER 32]", "Expert", "append"), ignoring the song's own title. */
+export function isGameplay(videoTitle: string, candidates: string[] = []): boolean {
+  let t = normalizeForMatch(videoTitle)
+  for (const c of [...candidates].sort((a, b) => b.length - a.length)) if (c && t.includes(c)) t = t.replace(c, " ")
+  return DIFFICULTY.test(t)
+}
+
+/** "Another vocal" versions: the same song sung by other characters. */
+const ANOTHER = /アナザー|another\s*(?:vocal|ver)/i
+
 export function selectPjskMv(
   results: Video[],
   want: "2dmv" | "3dmv",
@@ -288,10 +303,11 @@ export function selectPjskMv(
   const accepted: Evaluation[] = []
   for (const video of results) {
     const { score } = titleScore(video.title, candidates, ignore)
-    const ev: Evaluation = { video, score, official: official.has(video.channelId), mv: mvType(video.title), accepted: false, reason: "" }
+    const ev: Evaluation = { video, score, official: official.has(video.channelId), mv: video.mv ?? mvType(video.title), accepted: false, reason: "" }
     if (!ev.official) ev.reason = "not an official channel"
     else if (score < MATCH_THRESHOLD) ev.reason = `song title does not match (score ${score.toFixed(2)})`
     else if (isRejected(video.title, candidates)) ev.reason = "not a full MV (live/short/trailer/…)"
+    else if (isGameplay(video.title, candidates)) ev.reason = "gameplay video (difficulty in the title)"
     else if (ev.mv === "both") ev.reason = "marked both 2DMV and 3DMV"
     else if (want === "3dmv" && ev.mv !== "3dmv") ev.reason = ev.mv === "2dmv" ? "is a 2DMV" : "no 3DMV marker"
     else if (want === "2dmv" && ev.mv === "3dmv") ev.reason = "is a 3DMV"
@@ -304,8 +320,24 @@ export function selectPjskMv(
   }
   // Explicitly marked uploads first (best title score); otherwise, for 2DMVs, the first
   // unmarked official upload in YouTube's order: unmarked 2DMVs come up as the top result.
-  const marked = accepted.filter((e) => e.mv === want).sort((a, b) => b.score - a.score)
-  const best = marked[0] ?? accepted.find((e) => e.mv === "unmarked")
+  // The same song is often listed more than once (another unit's version, "Another ver."
+  // with other singers): on equal scores, a version that matches the track wins.
+  const wantsAnother = candidates.some((c) => ANOTHER.test(c))
+  const credits = ignore.map(normalizeForMatch).filter((t) => t.length >= 2)
+  const fit = (e: Evaluation) => {
+    const t = normalizeForMatch(e.video.title)
+    const another = ANOTHER.test(e.video.title.normalize("NFKC")) === wantsAnother ? 0 : 1
+    // Yes or no, not a count: the global titles also name the producer, and JP should keep winning ties.
+    return { another, credited: credits.some((c) => t.includes(c)) ? 1 : 0 }
+  }
+  const byFit = (a: Evaluation, b: Evaluation) => {
+    if (b.score !== a.score) return b.score - a.score
+    const fa = fit(a)
+    const fb = fit(b)
+    return fa.another - fb.another || fb.credited - fa.credited
+  }
+  const marked = accepted.filter((e) => e.mv === want).sort(byFit)
+  const best = marked[0] ?? accepted.filter((e) => e.mv === "unmarked").sort(byFit)[0]
   if (best) return { video: best.video, reason: best.reason, score: best.score }
   return { video: null, reason: `no official ${want.toUpperCase()} whose title matches the song` }
 }
