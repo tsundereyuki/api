@@ -277,6 +277,16 @@ function mvType(title: string): Evaluation["mv"] {
  * FRONTLINE's, carry none), best title score first. 3DMV: only uploads marked 3DMV.
  * A 3DMV is never taken for a 2DMV or the other way round.
  */
+/** Rhythm-game difficulty names: a title with one is gameplay footage, not an MV. */
+const DIFFICULTY = /(?<![\p{L}\p{N}])(?:easy|normal|hard|expert|master|append)(?![\p{L}\p{N}])/iu
+
+/** A Project SEKAI gameplay video ("[MASTER 32]", "Expert", "append"), ignoring the song's own title. */
+export function isGameplay(videoTitle: string, candidates: string[] = []): boolean {
+  let t = normalizeForMatch(videoTitle)
+  for (const c of [...candidates].sort((a, b) => b.length - a.length)) if (c && t.includes(c)) t = t.replace(c, " ")
+  return DIFFICULTY.test(t)
+}
+
 /** "Another vocal" versions: the same song sung by other characters. */
 const ANOTHER = /アナザー|another\s*(?:vocal|ver)/i
 
@@ -297,6 +307,7 @@ export function selectPjskMv(
     if (!ev.official) ev.reason = "not an official channel"
     else if (score < MATCH_THRESHOLD) ev.reason = `song title does not match (score ${score.toFixed(2)})`
     else if (isRejected(video.title, candidates)) ev.reason = "not a full MV (live/short/trailer/…)"
+    else if (isGameplay(video.title, candidates)) ev.reason = "gameplay video (difficulty in the title)"
     else if (ev.mv === "both") ev.reason = "marked both 2DMV and 3DMV"
     else if (want === "3dmv" && ev.mv !== "3dmv") ev.reason = ev.mv === "2dmv" ? "is a 2DMV" : "no 3DMV marker"
     else if (want === "2dmv" && ev.mv === "3dmv") ev.reason = "is a 3DMV"

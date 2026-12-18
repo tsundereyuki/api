@@ -139,3 +139,20 @@ describe("choosing between versions of the same song", () => {
     expect(selectPjskMv(pool, "2dmv", titleCandidates("DAYBREAK FRONTLINE"), [JP], undefined, ["Vivid BAD SQUAD"]).video?.id).toBe("vbs")
   })
 })
+
+describe("gameplay videos", () => {
+  const JP = "UCdMGYXL38w6htx6Yf9YJa-w"
+  const v = (id: string, title: string, mv?: "2dmv" | "3dmv") => ({ id, title, channelId: JP, channelTitle: "", ...(mv ? { mv } : {}) })
+  it("rejects titles with a difficulty in any case", async () => {
+    const { isGameplay } = await import("../src/lib/bgdl/match")
+    for (const t of ["ロキ [MASTER 31]", "ロキ (Expert)", "ロキ hard 25", "ロキ APPEND 33", "ロキ Easy", "ロキ【NORMAL】"]) expect(isGameplay(t)).toBe(true)
+    expect(isGameplay("ロキ / ワンダーランズ×ショウタイム × 鏡音リン【3DMV】")).toBe(false)
+    expect(isGameplay("Hardcore / 2DMV")).toBe(false) // a word that only starts with one
+    expect(isGameplay("Master of Puppets 2DMV", titleCandidates("Master of Puppets"))).toBe(false) // the song's own name
+  })
+  it("never picks one, even from the official lists", () => {
+    const pool = [v("play", "ロキ [MASTER 31] 3DMV"), v("mv", "ロキ / ワンダーランズ×ショウタイム × 鏡音リン【3DMV】")]
+    expect(selectPjskMv(pool, "3dmv", titleCandidates("ロキ"), [JP]).video?.id).toBe("mv")
+    expect(selectPjskMv([v("play2", "ロキ expert", "2dmv")], "2dmv", titleCandidates("ロキ"), [JP]).video).toBeNull()
+  })
+})
