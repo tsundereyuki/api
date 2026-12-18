@@ -132,7 +132,7 @@ describe("choosing between versions of the same song", () => {
   ]
   it("skips Another ver. unless the song asks for it", () => {
     expect(selectPjskMv(pool, "2dmv", titleCandidates("命に嫌われている。"), [JP]).video?.id).toBe("main")
-    expect(selectPjskMv(pool, "2dmv", titleCandidates("命に嫌われている。 アナザーver."), [JP]).video?.id).toBe("another")
+    expect(selectPjskMv(pool, "2dmv", titleCandidates("命に嫌われている。 (Another Vocal Ver.)"), [JP]).video?.id).toBe("another")
   })
   it("prefers the version crediting the track's unit", () => {
     expect(selectPjskMv(pool, "2dmv", titleCandidates("DAYBREAK FRONTLINE"), [JP], undefined, ["MORE MORE JUMP!"]).video?.id).toBe("mmj")
