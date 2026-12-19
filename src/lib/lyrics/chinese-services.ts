@@ -45,21 +45,37 @@ function artistIn(queryArtist: string, credited: string): boolean {
     .some((part) => part && textMatches(part, credited))
 }
 
-// "作词 : Ayase", "词：Ayase", "Composer: …", "制作人: …" — credits both services put at the top.
-const CREDIT = /^\s*(作?词|作?曲|编曲|編曲|制作人|製作人|监制|監製|混音|母带|和声|合声|吉他|贝斯|鼓|弦乐|录音|出品|发行|OP|SP|lyricist|lyrics|composer|composed by|written by|arranger|arranged by|producer|produced by|mix(ing)?|master(ing)?)\s*(by)?\s*[:：]/i
+// "作词 : Ayase", "词：Ayase", "合声编写：…", "Lyrics by：…" — credits all three services put at the top:
+// a short label naming a role, then a colon.
+const CREDIT_LABEL = /^\s*([^:：]{1,12}?)\s*[:：]/
+const CREDIT_ROLE =
+  /词|詞|曲|编|編|制作|製作|监|監|混|母带|母帶|声|聲|吉他|贝斯|貝斯|鼓|乐|樂|录|錄|出品|发行|發行|助理|工程|统筹|統籌|策划|企划|版权|版權|op\b|sp\b|lyric|compos|writ|arrang|produc|mix|master|record|engineer|vocal|guitar|bass|drum|string|piano|keyboard|program/i
+
+function isCredit(text: string): boolean {
+  const label = CREDIT_LABEL.exec(text)?.[1]
+  return !!label && CREDIT_ROLE.test(label)
+}
 
 /**
  * Drops the credit lines and the "Title - Artist" line both services lead with, so the lyrics
  * start at the first sung line.
  */
 export function stripCredits(lines: LyricsLine[], query: LyricsQuery): LyricsLine[] {
-  const kept = lines.filter((l) => l.text.trim() && !CREDIT.test(l.text))
+  // Credits only lead the lyrics: stop looking once a sung line has gone by, so a lyric with a colon stays.
+  let sung = false
+  const kept = lines.filter((l) => {
+    if (!l.text.trim()) return false
+    if (!sung && isCredit(l.text)) return false
+    // The "Title - Artist" line may sit among the credits.
+    if (!/ - /.test(l.text)) sung = true
+    return true
+  })
   const first = kept[0]
   if (first && / - /.test(first.text)) {
-    const [title, artist] = first.text.split(" - ", 2)
-    if (textMatches(title, query.songName) && (!query.artist || textMatches(artist, query.artist) || artistIn(query.artist, artist ?? ""))) {
-      kept.shift()
-    }
+    const [a, b] = first.text.split(" - ", 2)
+    const isArtist = (x?: string) => !query.artist || textMatches(x, query.artist) || artistIn(query.artist, x ?? "")
+    // "Title - Artist" (NetEase, QQ Music) or "Artist - Title" (KuGou).
+    if ((textMatches(a, query.songName) && isArtist(b)) || (textMatches(b, query.songName) && isArtist(a))) kept.shift()
   }
   // The last line now runs until whatever followed it; keep end times pointing at a kept line.
   return kept.map((l, i) => {

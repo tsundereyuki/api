@@ -73,6 +73,7 @@ Providers are tried in this order, and the first one with lyrics wins:
 6. **Musixmatch**: uses the desktop app API. Set `MUSIXMATCH_USER_TOKEN`; an anonymous token often gets decoy results, which are rejected.
 7. **NetEase Cloud Music** (music.163.com): no key. Word-timed YRC when the song has it, else LRC. Only a hit whose title and a credited artist match, within 4s of `duration`, is used.
 8. **QQ Music** (y.qq.com): no key. Line-timed LRC (QQ's word-timed QRC is served encrypted). Same matching as NetEase.
+9. **KuGou Music** (kugou.com): no key. Word-timed KRC (decrypted locally), else LRC. Same matching as NetEase.
 
 Change the default order with `LYRICS_PROVIDERS` (e.g. `lrcred,lrclib,custom`), or per request with `provider`.
 
