@@ -11,6 +11,7 @@ import { parseLyricsfile } from "../src/lib/lyrics/lyricsfile"
 import { parseSpicyLyrics, spicyAttribution } from "../src/lib/lyrics/spicylyrics"
 import { parseTtml } from "../src/lib/lyrics/ttml"
 import { parseYrc } from "../src/lib/lyrics/netease"
+import { parseKrc } from "../src/lib/lyrics/kugou"
 import { stripCredits } from "../src/lib/lyrics/chinese-services"
 import { detectScript, normalizeText, parseLrc, textMatches } from "../src/lib/lyrics/utils"
 
@@ -154,6 +155,24 @@ describe("NetEase and QQ Music helpers", () => {
       { songName: "夜に駆ける", artist: "YOASOBI" },
     )
     expect(kept.map((l) => l.text)).toEqual(["沈むように", "二人だけの"])
+
+    // KuGou leads with "Artist - Title"; a colon in a sung line is kept.
+    const kugou = stripCredits(
+      [line(0, "YOASOBI - 夜に駆ける"), line(500, "合声编写：Ayase"), line(900, "Lyrics by：Ayase"), line(1800, "沈むように"), line(5000, "Note: 曲")],
+      { songName: "夜に駆ける", artist: "YOASOBI" },
+    )
+    expect(kugou.map((l) => l.text)).toEqual(["沈むように", "Note: 曲"])
+  })
+
+  it("parses KRC word offsets relative to the line start", () => {
+    const lines = parseKrc("[language:abc]\n[27672,2784]<0,200,0>I've <200,144,0>been <344,176,0>tryna\n[30456,500]<0,250,0>夜<250,250,0>に")
+    expect(lines[0]).toMatchObject({ startTime: 27672, endTime: 30456, text: "I've been tryna" })
+    expect(lines[0]!.syllables!.map((s) => [s.text, s.startTime, s.endTime])).toEqual([
+      ["I've", 27672, 27872],
+      ["been", 27872, 28016],
+      ["tryna", 28016, 28192],
+    ])
+    expect(lines[1]!.syllables!.map((s) => [s.text, s.isPartOfWord])).toEqual([["夜", true], ["に", false]])
   })
 })
 
@@ -366,6 +385,28 @@ describe("GET /v3/lyrics", () => {
     expect(qq.data).toMatchObject({ provider: "qqmusic", type: "line", lrc: "[00:01.00]Hello, it's me" })
   })
 
+  it("decrypts KuGou KRC, and sends search spaces as %20", async () => {
+    const { deflateSync } = await import("node:zlib")
+    const key = [0x40, 0x47, 0x61, 0x77, 0x5e, 0x32, 0x74, 0x47, 0x51, 0x36, 0x31, 0x2d, 0xce, 0xd2, 0x6e, 0x69]
+    const body = deflateSync(Buffer.from("[ti:Hello]\n[0,900]<0,900,0>Adele - Hello\n[1000,1000]<0,500,0>Hello <500,500,0>there"))
+    const krc = Buffer.concat([Buffer.from("krc1"), Buffer.from(body.map((b, i) => b ^ key[i % 16]!))]).toString("base64")
+    const urls: string[] = []
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url)
+      urls.push(u)
+      if (u.includes("/api/v3/search/song"))
+        return Response.json({ status: 1, data: { info: [{ hash: "h1", songname: "Hello", singername: "Adele", duration: 295, album_name: "25" }] } })
+      if (u.includes("krcs.kugou.com")) return Response.json({ status: 200, candidates: [{ id: "7", accesskey: "k" }] })
+      if (u.includes("fmt=krc")) return Response.json({ status: 200, content: krc })
+      return new Response("unexpected", { status: 500 })
+    }) as typeof fetch
+
+    const json = await (await get("/v3/lyrics?songName=Hello&artist=Adele&duration=295&provider=kugou")).json()
+    expect(json.data).toMatchObject({ provider: "kugou", type: "syllable", lrc: "[00:01.00]Hello there" })
+    expect(json.data.lines[0].syllables.map((x: any) => x.text)).toEqual(["Hello", "there"])
+    expect(urls[0]).toContain("keyword=Hello%20Adele")
+  })
+
   it("searches custom files first, then falls through the online providers in order", async () => {
     writeFileSync(
       join(dir, "song.yaml"),
@@ -397,6 +438,7 @@ describe("GET /v3/lyrics", () => {
       if (u.includes("unison")) return Response.json({ success: false, code: "NOT_FOUND" }, { status: 404 })
       if (u.includes("music.163.com")) return Response.json({ code: 200, result: { songs: [] } })
       if (u.includes("y.qq.com")) return Response.json({ code: 0, data: { song: { list: [] } } })
+      if (u.includes("kugou.com")) return Response.json({ status: 1, data: { info: [] } })
       if (u.includes("token.get")) return Response.json({ message: { header: { status_code: 401, hint: "captcha" } } })
       return new Response("unexpected", { status: 500 })
     }) as typeof fetch
@@ -427,6 +469,7 @@ describe("GET /v3/lyrics", () => {
       ["musixmatch", "error"],
       ["netease", "not_found"],
       ["qqmusic", "not_found"],
+      ["kugou", "not_found"],
     ])
 
     const thai = await (await get(`/v3/lyrics?songName=${encodeURIComponent("ทางของฝุ่น")}&provider=custom`)).json()
