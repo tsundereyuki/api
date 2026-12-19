@@ -10,6 +10,8 @@ import { clearMusixmatchToken } from "../src/lib/lyrics/musixmatch"
 import { parseLyricsfile } from "../src/lib/lyrics/lyricsfile"
 import { parseSpicyLyrics, spicyAttribution } from "../src/lib/lyrics/spicylyrics"
 import { parseTtml } from "../src/lib/lyrics/ttml"
+import { parseYrc } from "../src/lib/lyrics/netease"
+import { stripCredits } from "../src/lib/lyrics/chinese-services"
 import { detectScript, normalizeText, parseLrc, textMatches } from "../src/lib/lyrics/utils"
 
 const get = (path: string) => app.handle(new Request(`http://localhost${path}`))
@@ -133,6 +135,25 @@ describe("TTML", () => {
     expect(parsed.lines[0]!.background).toEqual([{ text: "(ah)", startTime: 2500, endTime: 3000, isPartOfWord: false }])
     expect(parsed.lines[0]!.oppositeAligned).toBeUndefined()
     expect(parsed.lines[1]).toEqual({ startTime: 4500, endTime: 6000, text: "Second voice", oppositeAligned: true })
+  })
+})
+
+describe("NetEase and QQ Music helpers", () => {
+  it("parses YRC word timing and skips JSON credit lines", () => {
+    const lines = parseYrc('{"t":0,"c":[{"tx":"作词: "},{"tx":"Ayase"}]}\n[1000,2000](1000,300,0)wan(1300,200,0)ted (1500,500,0)you\n[3000,1000](3000,500,0)夜(3500,500,0)に')
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toMatchObject({ startTime: 1000, endTime: 3000, text: "wanted you" })
+    expect(lines[0]!.syllables!.map((s) => [s.text, s.isPartOfWord])).toEqual([["wan", true], ["ted", false], ["you", false]])
+    expect(lines[1]!.text).toBe("夜に")
+  })
+
+  it("drops credits and the leading Title - Artist line", () => {
+    const line = (startTime: number, text: string) => ({ startTime, endTime: null, text })
+    const kept = stripCredits(
+      [line(0, "夜に駆ける - YOASOBI"), line(940, "词：Ayase"), line(1300, "作曲 : Ayase"), line(1800, "沈むように"), line(9200, "二人だけの")],
+      { songName: "夜に駆ける", artist: "YOASOBI" },
+    )
+    expect(kept.map((l) => l.text)).toEqual(["沈むように", "二人だけの"])
   })
 })
 
@@ -319,6 +340,32 @@ describe("GET /v3/lyrics", () => {
     expect(lrc.data.lines[0]).toMatchObject({ startTime: 1000, text: "Hello" })
   })
 
+  it("takes word-timed YRC from NetEase, and QQ Music LRC for a matching track", async () => {
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url)
+      if (u.includes("163.com/api/search/get"))
+        return Response.json({ code: 200, result: { songs: [
+          { id: 9, name: "Hello (Live)", duration: 300000, artists: [{ name: "Adele" }], album: { name: "Live" } },
+          { id: 7, name: "Hello", duration: 295000, artists: [{ name: "Adele" }], album: { name: "25" } },
+        ] } })
+      if (u.includes("163.com/api/song/lyric/v1")) {
+        expect(u).toContain("id=7")
+        return Response.json({ code: 200, yrc: { lyric: "[1000,1000](1000,1000,0)Hello" }, lrc: { lyric: "[00:01.00]Hello" } })
+      }
+      if (u.includes("client_search_cp"))
+        return Response.json({ code: 0, data: { song: { list: [{ songmid: "m1", songname: "Hello", interval: 295, singer: [{ name: "Adele" }], albumname: "25" }] } } })
+      if (u.includes("fcg_query_lyric_new")) return Response.json({ retcode: 0, lyric: "[00:00.00]Hello - Adele\n[00:01.00]Hello, it&apos;s me" })
+      return new Response("unexpected", { status: 500 })
+    }) as typeof fetch
+
+    const ne = await (await get("/v3/lyrics?songName=Hello&artist=Adele&duration=295&provider=netease")).json()
+    expect(ne.data).toMatchObject({ provider: "netease", type: "syllable", synced: true })
+    expect(ne.data.attribution.url).toBe("https://music.163.com/#/song?id=7")
+
+    const qq = await (await get("/v3/lyrics?songName=Hello&artist=Adele&duration=295&provider=qqmusic")).json()
+    expect(qq.data).toMatchObject({ provider: "qqmusic", type: "line", lrc: "[00:01.00]Hello, it's me" })
+  })
+
   it("searches custom files first, then falls through the online providers in order", async () => {
     writeFileSync(
       join(dir, "song.yaml"),
@@ -348,6 +395,8 @@ describe("GET /v3/lyrics", () => {
       if (u.includes("lrclib")) return new Response("[]", { status: u.includes("/get") ? 404 : 200 })
       if (u.includes("lrc.red")) return Response.json({ hits: [], next: null })
       if (u.includes("unison")) return Response.json({ success: false, code: "NOT_FOUND" }, { status: 404 })
+      if (u.includes("music.163.com")) return Response.json({ code: 200, result: { songs: [] } })
+      if (u.includes("y.qq.com")) return Response.json({ code: 0, data: { song: { list: [] } } })
       if (u.includes("token.get")) return Response.json({ message: { header: { status_code: 401, hint: "captcha" } } })
       return new Response("unexpected", { status: 500 })
     }) as typeof fetch
@@ -376,6 +425,8 @@ describe("GET /v3/lyrics", () => {
       ["lrcred", "not_found"],
       ["spicylyrics", "skipped"],
       ["musixmatch", "error"],
+      ["netease", "not_found"],
+      ["qqmusic", "not_found"],
     ])
 
     const thai = await (await get(`/v3/lyrics?songName=${encodeURIComponent("ทางของฝุ่น")}&provider=custom`)).json()

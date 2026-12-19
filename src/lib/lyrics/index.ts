@@ -14,6 +14,8 @@ import { lrcRedProvider } from "./lrcred"
 import { musixmatchProvider } from "./musixmatch"
 import { spicyLyricsProvider } from "./spicylyrics"
 import { unisonProvider } from "./unison"
+import { neteaseProvider } from "./netease"
+import { qqMusicProvider } from "./qqmusic"
 import { detectScript, formatLrcTimestamp, normalizeText } from "./utils"
 
 export const lyricsProviders: Record<LyricsProviderName, LyricsProvider> = {
@@ -23,6 +25,8 @@ export const lyricsProviders: Record<LyricsProviderName, LyricsProvider> = {
   spicylyrics: spicyLyricsProvider,
   musixmatch: musixmatchProvider,
   custom: customProvider,
+  netease: neteaseProvider,
+  qqmusic: qqMusicProvider,
 }
 
 /** Adds the LRC time tag ("[mm:ss.xx]") to each line, placed before the text. */

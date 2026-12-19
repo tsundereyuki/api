@@ -52,7 +52,7 @@ const app = new Elysia()
           { name: "Discord", description: "Profiles, presence snapshots, and real-time activity streams." },
           { name: "Last.fm", description: "Now playing, listening history, charts, and profile data." },
           { name: "Spotify", description: "Playback state, listening history, and OAuth utilities." },
-          { name: "Lyrics", description: "Synced and plain lyrics search across custom files, Unison, LRCLIB, lrc.red, Spicy Lyrics, and Musixmatch." },
+          { name: "Lyrics", description: "Synced and plain lyrics search across custom files, Unison, LRCLIB, lrc.red, Spicy Lyrics, Musixmatch, NetEase, and QQ Music." },
           { name: "Background", description: "WebM background videos for songs, and the currently selected background." },
           { name: "Utilities", description: "Health, time, social links, and PromptPay helpers." },
         ],
