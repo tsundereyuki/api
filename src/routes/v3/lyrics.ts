@@ -1,5 +1,5 @@
 import { Elysia, t } from "elysia"
-import { getDefaultPick, getDefaultProviders, searchLyrics } from "../../lib/lyrics"
+import { getDefaultPick, getDefaultProviders, getDefaultUncensor, searchLyrics } from "../../lib/lyrics"
 import { detectScript } from "../../lib/lyrics/utils"
 import { SpotifyAuthError, SpotifyConfigError, getCurrentlyPlaying } from "../../lib/spotify"
 import { LYRICS_PROVIDER_ORDER, type LyricsLine, type LyricsProviderName, type LyricsQuery } from "../../types/lyrics"
@@ -101,13 +101,21 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
         t.String({
           description:
             "Comma-separated providers to use (custom, unison, lrclib, lrcred, spicylyrics, musixmatch, netease, qqmusic, kugou). " +
-            "Their order breaks ties with pick=best and sets the order with pick=first. Default: LYRICS_PROVIDERS, else all.",
+            "custom, when listed, is always searched first. The order of the others breaks ties with pick=best and sets the order with pick=first. " +
+            "Default: custom, then LYRICS_PROVIDERS when set, else all online providers.",
         }),
       ),
       pick: t.Optional(
         t.String({
           description:
             "best (default): ask all providers and return word-by-word lyrics first, then line-by-line. first: return the first provider's lyrics. Default: LYRICS_PICK, else best.",
+        }),
+      ),
+      uncensor: t.Optional(
+        t.String({
+          description:
+            "true (default) or false. When true, words a provider masked (\"b***h\", \"****\") are restored from another provider's copy of the line, " +
+            "or from a list of common masked words when only one fits. Default: LYRICS_UNCENSOR, else true.",
         }),
       ),
       nocache: t.Optional(t.String({ description: "Set to 'true' to bypass the cache" })),
@@ -166,6 +174,11 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       set.status = 400
       return { success: false, error: "'pick' must be best or first" }
     }
+    const restore = parseBool(query.uncensor, getDefaultUncensor())
+    if (restore === null) {
+      set.status = 400
+      return { success: false, error: "'uncensor' must be true or false" }
+    }
 
     let duration: number | undefined
     if (query.duration) {
@@ -183,7 +196,7 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       duration,
       spotifyId: query.spotifyId?.trim() || undefined,
     }
-    const { result, attempts, cached } = await searchLyrics(search, providers, { skipCache, pick })
+    const { result, attempts, cached } = await searchLyrics(search, providers, { skipCache, pick, uncensor: restore })
     const meta = {
       query: { ...search, script: detectScript(`${songName} ${search.artist ?? ""}`) },
       autoget: Boolean(fromSpotify),

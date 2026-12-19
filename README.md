@@ -80,7 +80,9 @@ The providers, in their default order:
 8. **QQ Music** (y.qq.com): no key. Word-timed QRC (decrypted locally; QQ uses its own triple-DES variant), else LRC. Same matching as NetEase.
 9. **KuGou Music** (kugou.com): no key. Word-timed KRC (decrypted locally), else LRC. Same matching as NetEase.
 
-Choose and order the providers with `LYRICS_PROVIDERS` (e.g. `lrcred,lrclib,custom`), or per request with `provider`, e.g. `/v3/lyrics?songName=Lemon&provider=netease,qqmusic,kugou`. Only the providers listed are used.
+Your custom files are always searched first, then the online providers. `LYRICS_PROVIDERS` is optional: leave it out to use every online provider in the order above, or set it to choose and order them (e.g. `lrcred,unison,netease`; custom is added in front for you). Per request, `provider` picks exactly which providers to use, e.g. `/v3/lyrics?songName=Lemon&provider=netease,qqmusic,kugou`. When it lists `custom`, custom is still searched first.
+
+Masked words (`b***h`, `****`) are restored by default (`uncensor=false` or `LYRICS_UNCENSOR=false` turns this off). A masked line is matched against the other providers' copies of it to get the words back. Failing that, a partly masked word is filled from a list of common masked words when exactly one fits. A mask nothing explains is left as it is. With `pick=best`, an unmasked copy wins over a masked one with the same timing.
 
 Query parameters: `songName` (alias `q`; required only with `autoget=false`), `autoget` (`true` by default), `artist`, `album`, `duration` (seconds), `spotifyId`, `provider` (a comma-separated subset and order, e.g. `provider=custom,lrclib`), and `nocache=true`.
 
