@@ -21,6 +21,7 @@ import { neteaseProvider } from "./netease"
 import { qqMusicProvider } from "./qqmusic"
 import { kugouProvider } from "./kugou"
 import { maskedCount, uncensor } from "./uncensor"
+import { clearLyricsFiles, readLyricsFile, writeLyricsFile } from "./file-cache"
 import { detectScript, formatLrcTimestamp, normalizeText } from "./utils"
 
 export const lyricsProviders: Record<LyricsProviderName, LyricsProvider> = {
@@ -57,8 +58,15 @@ const MISS_TTL_MS = 5 * 60 * 1000
 const MAX_CACHE_ENTRIES = 500
 const cache = new Map<string, { value: Omit<LyricsSearchOutcome, "cached">; expiresAt: number }>()
 
-export function clearLyricsCache(): void {
+function remember(key: string, value: Omit<LyricsSearchOutcome, "cached">): void {
+  if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value as string)
+  cache.set(key, { value, expiresAt: Date.now() + (value.result ? CACHE_TTL_MS : MISS_TTL_MS) })
+}
+
+/** Clears the in-memory cache and, unless files is false, the files in LYRICS_CACHE_DIR. */
+export function clearLyricsCache(options: { files?: boolean } = {}): void {
   cache.clear()
+  if (options.files !== false) clearLyricsFiles()
 }
 
 function cacheKey(query: LyricsQuery, providers: LyricsProviderName[], pick: LyricsPickMode, restore: boolean): string {
@@ -141,6 +149,12 @@ export async function searchLyrics(
   if (!options.skipCache) {
     const hit = cache.get(key)
     if (hit && hit.expiresAt > Date.now()) return { ...hit.value, cached: true }
+    // Then the file cache, which outlives restarts; a hit there is kept in memory too.
+    const saved = await readLyricsFile<Omit<LyricsSearchOutcome, "cached">>(key)
+    if (saved?.result) {
+      remember(key, saved)
+      return { ...saved, cached: true }
+    }
   }
 
   const attempts: LyricsAttempt[] = []
@@ -204,8 +218,9 @@ export async function searchLyrics(
   // Do not cache a miss caused only by provider errors; a retry may succeed.
   const onlyErrors = !result && attempts.some((a) => a.status === "error")
   if (!onlyErrors) {
-    if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value as string)
-    cache.set(key, { value: { result, attempts }, expiresAt: Date.now() + (result ? CACHE_TTL_MS : MISS_TTL_MS) })
+    remember(key, { result, attempts })
+    // Only lyrics found go to disk; a miss may be filled by a provider later.
+    if (result) await writeLyricsFile(key, { result, attempts })
   }
 
   return { result, attempts, cached: false }

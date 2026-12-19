@@ -240,6 +240,7 @@ describe("GET /v3/lyrics", () => {
     delete process.env.LYRICS_PROVIDERS
     dir = mkdtempSync(join(tmpdir(), "lyrics-test-"))
     process.env.LYRICS_DIR = dir
+    process.env.LYRICS_CACHE_DIR = join(dir, ".cache")
   })
 
   afterEach(() => {
@@ -511,6 +512,48 @@ describe("GET /v3/lyrics", () => {
 
     const bad = await get("/v3/lyrics?songName=Hello&pick=fastest")
     expect(bad.status).toBe(400)
+  })
+
+  it("keeps found lyrics in LYRICS_CACHE_DIR and answers from the file after a restart", async () => {
+    const { readdirSync, readFileSync, writeFileSync: write } = await import("node:fs")
+    const cacheDir = process.env.LYRICS_CACHE_DIR!
+    let calls = 0
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      calls++
+      if (String(url).includes("nothing")) return new Response("[]", { status: String(url).includes("/get") ? 404 : 200 })
+      return Response.json({ id: 5, trackName: "Cached", artistName: "Artist", albumName: null, duration: 100, instrumental: false, plainLyrics: "x", syncedLyrics: "[00:01.00]From the network" })
+    }) as typeof fetch
+
+    const url = "/v3/lyrics?songName=Cached&artist=Artist&provider=lrclib"
+    expect((await (await get(url)).json()).cached).toBe(false)
+    const files = readdirSync(cacheDir).filter((f) => f.endsWith(".json"))
+    expect(files).toHaveLength(1)
+    const before = calls
+
+    // A restart empties memory; the file answers without asking LRCLIB again.
+    clearLyricsCache({ files: false })
+    const again = await (await get(url)).json()
+    expect(again.cached).toBe(true)
+    expect(again.data.lines[0].text).toBe("From the network")
+    expect(calls).toBe(before)
+
+    // An expired file is not used, and is removed.
+    const path = join(cacheDir, files[0]!)
+    const file = JSON.parse(readFileSync(path, "utf8"))
+    write(path, JSON.stringify({ ...file, savedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 }))
+    clearLyricsCache({ files: false })
+    expect((await (await get(url)).json()).cached).toBe(false)
+    expect(calls).toBeGreaterThan(before)
+
+    // Misses are not written to disk.
+    await get("/v3/lyrics?songName=nothing&provider=lrclib")
+    expect(readdirSync(cacheDir).filter((f) => f.endsWith(".json"))).toHaveLength(1)
+
+    // LYRICS_CACHE_DIR=off turns the file cache off.
+    clearLyricsCache()
+    process.env.LYRICS_CACHE_DIR = "off"
+    await get(url)
+    expect(readdirSync(cacheDir).filter((f) => f.endsWith(".json"))).toHaveLength(0)
   })
 
   it("searches custom files first, then falls through the online providers in order", async () => {
