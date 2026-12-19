@@ -1,6 +1,6 @@
 import { Elysia } from "elysia"
-import { swagger } from "@elysiajs/swagger"
-import YAML from "js-yaml"
+import { openapi } from "@elysiajs/openapi"
+import * as YAML from "js-yaml"
 import { health } from "./routes/health"
 import { time } from "./routes/time"
 import { socialsRoute } from "./routes/socials"
@@ -16,10 +16,10 @@ import { materialExpressiveMonochrome } from "./docs/theme"
 const app = new Elysia()
   .use(requestLogger)
   .use(
-    swagger({
+    openapi({
       path: "/_spec",
       provider: "scalar",
-      scalarConfig: {
+      scalar: {
         theme: "none",
         layout: "modern",
         showSidebar: true,
@@ -52,18 +52,25 @@ const app = new Elysia()
           { name: "Discord", description: "Profiles, presence snapshots, and real-time activity streams." },
           { name: "Last.fm", description: "Now playing, listening history, charts, and profile data." },
           { name: "Spotify", description: "Playback state, listening history, and OAuth utilities." },
-          { name: "Lyrics", description: "Synced and plain lyrics search across custom files, LRCLIB, lrc.red, Spicy Lyrics, and Musixmatch." },
+          { name: "Lyrics", description: "Synced and plain lyrics search across custom files, Unison, LRCLIB, lrc.red, Spicy Lyrics, and Musixmatch." },
           { name: "Background", description: "WebM background videos for songs, and the currently selected background." },
           { name: "Utilities", description: "Health, time, social links, and PromptPay helpers." },
         ],
       },
-      exclude: ["/docs", "/playground", "/_spec", "/_spec/json", "/openapi.json", "/openapi.yaml"],
+      exclude: { paths: ["/docs", "/playground", "/_spec", "/_spec/json", "/openapi.json", "/openapi.yaml"] },
     }),
   )
   .get("/docs", ({ redirect }) => redirect("https://yuki.in.th/docs/apiref", 302))
   .get("/playground", () => docsPage("playground"))
   .get(
     "/",
+    {
+      detail: {
+        summary: "API overview",
+        description: "Lists the available service groups and their primary endpoints.",
+        tags: ["Utilities"],
+      },
+    },
     () => ({
       name: "Fumi's Personal API",
       version: "1.0.0",
@@ -110,13 +117,6 @@ const app = new Elysia()
         },
       },
     }),
-    {
-      detail: {
-        summary: "API overview",
-        description: "Lists the available service groups and their primary endpoints.",
-        tags: ["Utilities"],
-      },
-    },
   )
   .use(health)
   .use(time)

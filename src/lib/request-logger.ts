@@ -33,7 +33,7 @@ export const requestLogger = new Elysia({ name: "request-logger" })
       log.debug("WebSocket upgrade", { path: new URL(request.url).pathname })
     }
   })
-  .onAfterResponse({ as: "global" }, (ctx) => {
+  .onAfterResponse("global", (ctx) => {
     const { request, set } = ctx
     const url = new URL(request.url)
     const start = started.get(request)
@@ -50,9 +50,11 @@ export const requestLogger = new Elysia({ name: "request-logger" })
     else if (status >= 400) log.warn(message, fields)
     else log.info(message, fields)
   })
-  .onError({ as: "global" }, ({ request, error, code }) => {
+  .onError("global", ({ request, error }) => {
     const url = new URL(request.url)
-    if (code === "NOT_FOUND" || code === "VALIDATION") return
+    // Elysia 2 puts the machine-readable code on the error itself ("not-found", "validation", ...).
+    const code = (error as { code?: unknown } | null)?.code
+    if (code === "not-found" || code === "validation") return
     log.error(`Unhandled error on ${request.method} ${url.pathname}`, {
       code,
       error: error instanceof Error ? error.message : String(error),

@@ -214,7 +214,7 @@ const backgroundQuery = t.Object({
 })
 
 export const backgroundRoute = new Elysia({ prefix: "/v3" })
-  .get("/background", ({ request, query }) => handleBackground(request, query, false), {
+  .get("/background", {
     detail: {
       summary: "Background video",
       description:
@@ -226,12 +226,12 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
       tags: ["Background"],
     },
     query: backgroundQuery,
-  })
-  .head("/background", ({ request, query }) => handleBackground(request, query, true), {
+  }, ({ request, query }) => handleBackground(request, query, false))
+  .head("/background", {
     detail: { hide: true },
     query: backgroundQuery,
-  })
-  .get("/background/file/*", ({ request }) => handleBackgroundFile(request, false), {
+  }, ({ request, query }) => handleBackground(request, query, true))
+  .get("/background/file/*", {
     detail: {
       summary: "Background video file",
       description:
@@ -239,10 +239,24 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
         "an old version redirects to the current one. Supports HTTP Range requests and ETag revalidation.",
       tags: ["Background"],
     },
-  })
-  .head("/background/file/*", ({ request }) => handleBackgroundFile(request, true), { detail: { hide: true } })
+  }, ({ request }) => handleBackgroundFile(request, false))
+  .head("/background/file/*", { detail: { hide: true } }, ({ request }) => handleBackgroundFile(request, true))
   .get(
     "/usebg",
+    {
+      detail: {
+        summary: "Selected background",
+        description:
+          "Returns the selection for the song playing, read fresh on every request: `{ song, artists, pjsk_mvtype, offset }`. " +
+          "`background_use.json` may hold one such object or a list of them (one per song); the entry for the playing song is used, " +
+          "otherwise the downloader's automatic pick. " +
+          "`offset` is the number of seconds to skip at the start of the video (for example an intro), 0 when not set. " +
+          "`pjsk_mvtype` is `2dmv`, `3dmv`, or empty/null for a normal song. Empty `song` and `artists` mean nothing is selected. " +
+          "Fetch the video with `/v3/background?songName={song}&artist={artists}&pjsk={pjsk_mvtype}`. " +
+          "404 when no selection exists; 503 while the file is malformed (for example mid-edit).",
+        tags: ["Background"],
+      },
+    },
     async () => {
       const [result, auto] = await Promise.all([readBackgroundUse(), readBackgroundUse(getBackgroundAutoFile())])
       // background_use.json holds one entry or a list, one per song. Use your entry for the song
@@ -263,19 +277,5 @@ export const backgroundRoute = new Elysia({ prefix: "/v3" })
       return new Response(JSON.stringify(pick.data), {
         headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
       })
-    },
-    {
-      detail: {
-        summary: "Selected background",
-        description:
-          "Returns the selection for the song playing, read fresh on every request: `{ song, artists, pjsk_mvtype, offset }`. " +
-          "`background_use.json` may hold one such object or a list of them (one per song); the entry for the playing song is used, " +
-          "otherwise the downloader's automatic pick. " +
-          "`offset` is the number of seconds to skip at the start of the video (for example an intro), 0 when not set. " +
-          "`pjsk_mvtype` is `2dmv`, `3dmv`, or empty/null for a normal song. Empty `song` and `artists` mean nothing is selected. " +
-          "Fetch the video with `/v3/background?songName={song}&artist={artists}&pjsk={pjsk_mvtype}`. " +
-          "404 when no selection exists; 503 while the file is malformed (for example mid-edit).",
-        tags: ["Background"],
-      },
     },
   )

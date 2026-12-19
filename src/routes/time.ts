@@ -2,6 +2,13 @@ import { Elysia } from "elysia"
 
 export const time = new Elysia({ prefix: "/time" }).get(
   "",
+  {
+    detail: {
+      summary: "Current Bangkok time",
+      description: "Returns the current time in UTC and Asia/Bangkok, plus a Unix timestamp.",
+      tags: ["Utilities"],
+    },
+  },
   () => {
     const now = new Date()
     const tz = "Asia/Bangkok"
@@ -28,12 +35,5 @@ export const time = new Elysia({ prefix: "/time" }).get(
       local,
       timestamp: now.getTime(),
     }
-  },
-  {
-    detail: {
-      summary: "Current Bangkok time",
-      description: "Returns the current time in UTC and Asia/Bangkok, plus a Unix timestamp.",
-      tags: ["Utilities"],
-    },
   },
 )

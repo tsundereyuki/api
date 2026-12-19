@@ -1,6 +1,6 @@
 import { readdir, readFile, stat } from "node:fs/promises"
 import { basename, extname, join, resolve } from "node:path"
-import YAML from "js-yaml"
+import * as YAML from "js-yaml"
 import { LyricsProviderSkip, type LyricsLine, type LyricsProvider, type LyricsQuery, type LyricsSyncType } from "../../types/lyrics"
 import { isLyricsfile, parseLyricsfile } from "./lyricsfile"
 import { linesToLrc, linesToPlain, normalizeText, parseLrc, textMatches } from "./utils"

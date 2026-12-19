@@ -70,6 +70,38 @@ function nowPlayingSummary(status: SpotifyCurrentlyPlaying, track: SpotifyTrack)
 
 export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
   "",
+  {
+    detail: {
+      summary: "Search lyrics",
+      description:
+        "Without `songName`, gets lyrics for the track playing on the owner's Spotify account (or the last played one); turn this off with `autoget=false`. " +
+        "The response then includes `nowPlaying` with playback progress and `currentLine`, the index of the line being sung. " +
+        "Finds lyrics for a song, trying providers in order: custom .lrc/Lyricsfile .yaml files, then LRCLIB, lrc.red, Spicy Lyrics, and Musixmatch. " +
+        "Song and artist names may be in any language or script (Thai, English, Japanese, Korean, Traditional and Simplified Chinese, and others); " +
+        "pass them URL-encoded. Returns time-synced lines (with syllable timing from Spicy Lyrics when available), LRC text, and plain text. " +
+        "Times are in milliseconds. Show `data.attribution` with the lyrics: Spicy Lyrics and lrc.red require credit.",
+      tags: ["Lyrics"],
+    },
+    query: t.Object({
+      songName: t.Optional(
+        t.String({ description: "Song title, in any language. Leave out to use the Spotify track playing now (see autoget)." }),
+      ),
+      autoget: t.Optional(
+        t.String({ description: "true (default) or false. When true and songName is empty, uses Spotify's currently playing track." }),
+      ),
+      q: t.Optional(t.String({ description: "Alias for songName" })),
+      artist: t.Optional(t.String({ description: "Artist name. Strongly recommended for accurate matches." })),
+      album: t.Optional(t.String({ description: "Album name" })),
+      duration: t.Optional(t.String({ description: "Track length in seconds, used to pick the right version" })),
+      spotifyId: t.Optional(t.String({ description: "Spotify track ID, ISRC or Apple Music ID for Spicy Lyrics; skips its track search." })),
+      provider: t.Optional(
+        t.String({
+          description: "Comma-separated providers to try, in order (custom, unison, lrclib, lrcred, spicylyrics, musixmatch). Default: all.",
+        }),
+      ),
+      nocache: t.Optional(t.String({ description: "Set to 'true' to bypass the cache" })),
+    }),
+  },
   async ({ query, set }) => {
     let songName = (query.songName ?? query.q ?? "").trim()
     const autoget = parseBool(query.autoget, true)
@@ -157,37 +189,5 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
     }
 
     return { success: true, data: result, ...meta }
-  },
-  {
-    detail: {
-      summary: "Search lyrics",
-      description:
-        "Without `songName`, gets lyrics for the track playing on the owner's Spotify account (or the last played one); turn this off with `autoget=false`. " +
-        "The response then includes `nowPlaying` with playback progress and `currentLine`, the index of the line being sung. " +
-        "Finds lyrics for a song, trying providers in order: custom .lrc/Lyricsfile .yaml files, then LRCLIB, lrc.red, Spicy Lyrics, and Musixmatch. " +
-        "Song and artist names may be in any language or script (Thai, English, Japanese, Korean, Traditional and Simplified Chinese, and others); " +
-        "pass them URL-encoded. Returns time-synced lines (with syllable timing from Spicy Lyrics when available), LRC text, and plain text. " +
-        "Times are in milliseconds. Show `data.attribution` with the lyrics: Spicy Lyrics and lrc.red require credit.",
-      tags: ["Lyrics"],
-    },
-    query: t.Object({
-      songName: t.Optional(
-        t.String({ description: "Song title, in any language. Leave out to use the Spotify track playing now (see autoget)." }),
-      ),
-      autoget: t.Optional(
-        t.String({ description: "true (default) or false. When true and songName is empty, uses Spotify's currently playing track." }),
-      ),
-      q: t.Optional(t.String({ description: "Alias for songName" })),
-      artist: t.Optional(t.String({ description: "Artist name. Strongly recommended for accurate matches." })),
-      album: t.Optional(t.String({ description: "Album name" })),
-      duration: t.Optional(t.String({ description: "Track length in seconds, used to pick the right version" })),
-      spotifyId: t.Optional(t.String({ description: "Spotify track ID, ISRC or Apple Music ID for Spicy Lyrics; skips its track search." })),
-      provider: t.Optional(
-        t.String({
-          description: "Comma-separated providers to try, in order (custom, unison, lrclib, lrcred, spicylyrics, musixmatch). Default: all.",
-        }),
-      ),
-      nocache: t.Optional(t.String({ description: "Set to 'true' to bypass the cache" })),
-    }),
   },
 )

@@ -56,6 +56,16 @@ function normalizePeriod(period?: string): LastfmPeriod {
 export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
   .get(
     "",
+    {
+      ...detail(
+        "Last.fm Overview / Now Playing",
+        "Returns the currently playing (or most recently played) track for the configured or requested user.",
+      ),
+      query: t.Object({
+        user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
+        nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
+      }),
+    },
     async ({ query, set }) => {
       const user = resolveUser(query.user)
       if (!user) {
@@ -84,19 +94,19 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/now-playing",
     {
       ...detail(
-        "Last.fm Overview / Now Playing",
-        "Returns the currently playing (or most recently played) track for the configured or requested user.",
+        "Get Last.fm Now Playing",
+        "Returns currently playing track information. If no track is playing, returns the most recent track.",
       ),
       query: t.Object({
         user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
       }),
     },
-  )
-  .get(
-    "/now-playing",
     async ({ query, set }) => {
       const user = resolveUser(query.user)
       if (!user) {
@@ -115,39 +125,9 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         return handleError(err, set)
       }
     },
-    {
-      ...detail(
-        "Get Last.fm Now Playing",
-        "Returns currently playing track information. If no track is playing, returns the most recent track.",
-      ),
-      query: t.Object({
-        user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
-        nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
-      }),
-    },
   )
   .get(
     "/recent",
-    async ({ query, set }) => {
-      const user = resolveUser(query.user)
-      if (!user) {
-        set.status = 400
-        return {
-          success: false,
-          error: "Username is required. Provide ?user=<username> or configure LASTFM_USERNAME in .env",
-        }
-      }
-
-      try {
-        const limit = query.limit ? Number(query.limit) : 10
-        const page = query.page ? Number(query.page) : 1
-        const skipCache = query.nocache === "true" || query.nocache === "1"
-        const data = await getRecentTracks(user, limit, page, skipCache)
-        return { success: true, data }
-      } catch (err) {
-        return handleError(err, set)
-      }
-    },
     {
       ...detail("Get Recent Tracks", "Returns a list of recent tracks/scrobbles with pagination."),
       query: t.Object({
@@ -157,9 +137,6 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
       }),
     },
-  )
-  .get(
-    "/recent-tracks",
     async ({ query, set }) => {
       const user = resolveUser(query.user)
       if (!user) {
@@ -180,6 +157,9 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/recent-tracks",
     {
       ...detail("Get Recent Tracks (Alias)", "Alias for /v2/lastfm/recent"),
       query: t.Object({
@@ -189,9 +169,46 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
       }),
     },
+    async ({ query, set }) => {
+      const user = resolveUser(query.user)
+      if (!user) {
+        set.status = 400
+        return {
+          success: false,
+          error: "Username is required. Provide ?user=<username> or configure LASTFM_USERNAME in .env",
+        }
+      }
+
+      try {
+        const limit = query.limit ? Number(query.limit) : 10
+        const page = query.page ? Number(query.page) : 1
+        const skipCache = query.nocache === "true" || query.nocache === "1"
+        const data = await getRecentTracks(user, limit, page, skipCache)
+        return { success: true, data }
+      } catch (err) {
+        return handleError(err, set)
+      }
+    },
   )
   .get(
     "/top-tracks",
+    {
+      ...detail(
+        "Get Top Tracks",
+        "Returns the user's top tracks over a given period (overall, 7day, 1month, 3month, 6month, 12month).",
+      ),
+      query: t.Object({
+        user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
+        period: t.Optional(
+          t.String({
+            description: "Time period: overall | 7day | 1month | 3month | 6month | 12month (default 7day)",
+          }),
+        ),
+        limit: t.Optional(t.String({ description: "Number of tracks (1-100, default 10)" })),
+        page: t.Optional(t.String({ description: "Page number (default 1)" })),
+        nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
+      }),
+    },
     async ({ query, set }) => {
       const user = resolveUser(query.user)
       if (!user) {
@@ -213,10 +230,13 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/top-artists",
     {
       ...detail(
-        "Get Top Tracks",
-        "Returns the user's top tracks over a given period (overall, 7day, 1month, 3month, 6month, 12month).",
+        "Get Top Artists",
+        "Returns the user's top artists over a given period (overall, 7day, 1month, 3month, 6month, 12month).",
       ),
       query: t.Object({
         user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
@@ -225,14 +245,11 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
             description: "Time period: overall | 7day | 1month | 3month | 6month | 12month (default 7day)",
           }),
         ),
-        limit: t.Optional(t.String({ description: "Number of tracks (1-100, default 10)" })),
+        limit: t.Optional(t.String({ description: "Number of artists (1-100, default 10)" })),
         page: t.Optional(t.String({ description: "Page number (default 1)" })),
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
       }),
     },
-  )
-  .get(
-    "/top-artists",
     async ({ query, set }) => {
       const user = resolveUser(query.user)
       if (!user) {
@@ -254,10 +271,13 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/top-albums",
     {
       ...detail(
-        "Get Top Artists",
-        "Returns the user's top artists over a given period (overall, 7day, 1month, 3month, 6month, 12month).",
+        "Get Top Albums",
+        "Returns the user's top albums over a given period (overall, 7day, 1month, 3month, 6month, 12month).",
       ),
       query: t.Object({
         user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
@@ -266,14 +286,11 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
             description: "Time period: overall | 7day | 1month | 3month | 6month | 12month (default 7day)",
           }),
         ),
-        limit: t.Optional(t.String({ description: "Number of artists (1-100, default 10)" })),
+        limit: t.Optional(t.String({ description: "Number of albums (1-100, default 10)" })),
         page: t.Optional(t.String({ description: "Page number (default 1)" })),
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
       }),
     },
-  )
-  .get(
-    "/top-albums",
     async ({ query, set }) => {
       const user = resolveUser(query.user)
       if (!user) {
@@ -295,44 +312,9 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         return handleError(err, set)
       }
     },
-    {
-      ...detail(
-        "Get Top Albums",
-        "Returns the user's top albums over a given period (overall, 7day, 1month, 3month, 6month, 12month).",
-      ),
-      query: t.Object({
-        user: t.Optional(t.String({ description: "Last.fm username. Defaults to LASTFM_USERNAME in .env" })),
-        period: t.Optional(
-          t.String({
-            description: "Time period: overall | 7day | 1month | 3month | 6month | 12month (default 7day)",
-          }),
-        ),
-        limit: t.Optional(t.String({ description: "Number of albums (1-100, default 10)" })),
-        page: t.Optional(t.String({ description: "Page number (default 1)" })),
-        nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
-      }),
-    },
   )
   .get(
     "/profile",
-    async ({ query, set }) => {
-      const user = resolveUser(query.user)
-      if (!user) {
-        set.status = 400
-        return {
-          success: false,
-          error: "Username is required. Provide ?user=<username> or configure LASTFM_USERNAME in .env",
-        }
-      }
-
-      try {
-        const skipCache = query.nocache === "true" || query.nocache === "1"
-        const data = await getUserProfile(user, skipCache)
-        return { success: true, data }
-      } catch (err) {
-        return handleError(err, set)
-      }
-    },
     {
       ...detail("Get Last.fm Profile", "Returns user profile details including playcounts, join date, and stats."),
       query: t.Object({
@@ -340,9 +322,6 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
       }),
     },
-  )
-  .get(
-    "/user",
     async ({ query, set }) => {
       const user = resolveUser(query.user)
       if (!user) {
@@ -361,6 +340,9 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/user",
     {
       ...detail("Get Last.fm Profile (Alias)", "Alias for /v2/lastfm/profile"),
       query: t.Object({
@@ -368,18 +350,27 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
       }),
     },
-  )
-  .get(
-    "/user/:username",
-    async ({ params, query, set }) => {
+    async ({ query, set }) => {
+      const user = resolveUser(query.user)
+      if (!user) {
+        set.status = 400
+        return {
+          success: false,
+          error: "Username is required. Provide ?user=<username> or configure LASTFM_USERNAME in .env",
+        }
+      }
+
       try {
         const skipCache = query.nocache === "true" || query.nocache === "1"
-        const data = await getUserProfile(params.username, skipCache)
+        const data = await getUserProfile(user, skipCache)
         return { success: true, data }
       } catch (err) {
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/user/:username",
     {
       ...detail("Get Last.fm Profile by Username", "Returns profile for a specific Last.fm username."),
       params: t.Object({
@@ -389,18 +380,18 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
       }),
     },
-  )
-  .get(
-    "/user/:username/now-playing",
     async ({ params, query, set }) => {
       try {
         const skipCache = query.nocache === "true" || query.nocache === "1"
-        const data = await getNowPlaying(params.username, skipCache)
+        const data = await getUserProfile(params.username, skipCache)
         return { success: true, data }
       } catch (err) {
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/user/:username/now-playing",
     {
       ...detail("Get Last.fm Now Playing by Username", "Returns now playing track for a specific Last.fm username."),
       params: t.Object({
@@ -410,20 +401,18 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
       }),
     },
-  )
-  .get(
-    "/user/:username/recent",
     async ({ params, query, set }) => {
       try {
-        const limit = query.limit ? Number(query.limit) : 10
-        const page = query.page ? Number(query.page) : 1
         const skipCache = query.nocache === "true" || query.nocache === "1"
-        const data = await getRecentTracks(params.username, limit, page, skipCache)
+        const data = await getNowPlaying(params.username, skipCache)
         return { success: true, data }
       } catch (err) {
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/user/:username/recent",
     {
       ...detail("Get Recent Tracks by Username", "Returns recent tracks for a specific Last.fm username."),
       params: t.Object({
@@ -435,9 +424,30 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
       }),
     },
+    async ({ params, query, set }) => {
+      try {
+        const limit = query.limit ? Number(query.limit) : 10
+        const page = query.page ? Number(query.page) : 1
+        const skipCache = query.nocache === "true" || query.nocache === "1"
+        const data = await getRecentTracks(params.username, limit, page, skipCache)
+        return { success: true, data }
+      } catch (err) {
+        return handleError(err, set)
+      }
+    },
   )
   .get(
     "/raw",
+    {
+      ...detail(
+        "Last.fm Raw API Proxy",
+        "Pass-through proxy to any Last.fm API 2.0 method with provided query parameters.",
+      ),
+      query: t.Object({
+        method: t.String({ description: "Last.fm API method, e.g. 'artist.getInfo' or 'user.getinfo'" }),
+        nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
+      }, { additionalProperties: true }),
+    },
     async ({ query, set }) => {
       const { method, nocache, ...params } = query as Record<string, string | undefined>
       if (!method) {
@@ -452,16 +462,6 @@ export const lastfmRoute = new Elysia({ prefix: "/v2/lastfm" })
       } catch (err) {
         return handleError(err, set)
       }
-    },
-    {
-      ...detail(
-        "Last.fm Raw API Proxy",
-        "Pass-through proxy to any Last.fm API 2.0 method with provided query parameters.",
-      ),
-      query: t.Object({
-        method: t.String({ description: "Last.fm API method, e.g. 'artist.getInfo' or 'user.getinfo'" }),
-        nocache: t.Optional(t.String({ description: "Set to 'true' to bypass cache" })),
-      }, { additionalProperties: true }),
     },
   )
 
