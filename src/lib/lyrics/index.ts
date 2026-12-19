@@ -20,6 +20,7 @@ import { unisonProvider } from "./unison"
 import { neteaseProvider } from "./netease"
 import { qqMusicProvider } from "./qqmusic"
 import { kugouProvider } from "./kugou"
+import { maskedCount, uncensor } from "./uncensor"
 import { detectScript, formatLrcTimestamp, normalizeText } from "./utils"
 
 export const lyricsProviders: Record<LyricsProviderName, LyricsProvider> = {
@@ -60,7 +61,7 @@ export function clearLyricsCache(): void {
   cache.clear()
 }
 
-function cacheKey(query: LyricsQuery, providers: LyricsProviderName[], pick: LyricsPickMode): string {
+function cacheKey(query: LyricsQuery, providers: LyricsProviderName[], pick: LyricsPickMode, restore: boolean): string {
   return JSON.stringify([
     normalizeText(query.songName),
     normalizeText(query.artist),
@@ -69,22 +70,38 @@ function cacheKey(query: LyricsQuery, providers: LyricsProviderName[], pick: Lyr
     query.spotifyId ?? null,
     providers,
     pick,
+    restore,
   ])
 }
 
-/** Default search order: LYRICS_PROVIDERS (comma-separated) when set, else LYRICS_PROVIDER_ORDER. */
+/**
+ * Default providers: custom files always come first, then LYRICS_PROVIDERS (comma-separated) when
+ * set, else every online provider in LYRICS_PROVIDER_ORDER. The variable is optional; it only
+ * chooses and orders the online providers.
+ */
 export function getDefaultProviders(): LyricsProviderName[] {
   const configured = (process.env.LYRICS_PROVIDERS ?? "")
     .split(",")
     .map((p) => p.trim().toLowerCase())
     .filter((p): p is LyricsProviderName => LYRICS_PROVIDER_ORDER.includes(p as LyricsProviderName))
-  return configured.length ? [...new Set(configured)] : LYRICS_PROVIDER_ORDER
+  const online = configured.length ? configured : LYRICS_PROVIDER_ORDER
+  return ["custom", ...new Set(online.filter((p) => p !== "custom"))]
+}
+
+/** Custom files are always searched before any online provider in the list. */
+function customFirst(providers: LyricsProviderName[]): LyricsProviderName[] {
+  return providers.includes("custom") ? ["custom", ...providers.filter((p) => p !== "custom")] : providers
 }
 
 /** Default pick mode: LYRICS_PICK ("best" or "first") when set, else "best". */
 export function getDefaultPick(): LyricsPickMode {
   const configured = process.env.LYRICS_PICK?.trim().toLowerCase()
   return LYRICS_PICK_MODES.includes(configured as LyricsPickMode) ? (configured as LyricsPickMode) : "best"
+}
+
+/** Whether masked words ("b***h") are restored: LYRICS_UNCENSOR=false turns it off. */
+export function getDefaultUncensor(): boolean {
+  return !/^(false|0|no|off)$/i.test(process.env.LYRICS_UNCENSOR?.trim() ?? "")
 }
 
 type Found = Omit<LyricsResult, "script">
@@ -115,10 +132,12 @@ async function ask(name: LyricsProviderName, query: LyricsQuery): Promise<{ atte
 export async function searchLyrics(
   query: LyricsQuery,
   providers: LyricsProviderName[] = getDefaultProviders(),
-  options: { skipCache?: boolean; pick?: LyricsPickMode } = {},
+  options: { skipCache?: boolean; pick?: LyricsPickMode; uncensor?: boolean } = {},
 ): Promise<LyricsSearchOutcome> {
+  providers = customFirst(providers)
   const pick = options.pick ?? getDefaultPick()
-  const key = cacheKey(query, providers, pick)
+  const restore = options.uncensor ?? getDefaultUncensor()
+  const key = cacheKey(query, providers, pick, restore)
   if (!options.skipCache) {
     const hit = cache.get(key)
     if (hit && hit.expiresAt > Date.now()) return { ...hit.value, cached: true }
@@ -133,7 +152,7 @@ export async function searchLyrics(
       attempts.push(attempt)
       if (found) {
         attempt.selected = true
-        chosen = found
+        chosen = restore ? uncensor(found) : found
         break
       }
     }
@@ -144,24 +163,32 @@ export async function searchLyrics(
       const { attempt, found } = await ask("custom", query)
       if (found) {
         attempt.selected = true
-        chosen = found
+        chosen = restore ? uncensor(found) : found
       }
       attempts.push(attempt)
       rest = providers.filter((p) => p !== "custom")
     }
     if (!chosen) {
       const answers = await Promise.all(rest.map((name) => ask(name, query)))
+      const hits = answers.flatMap((a) => (a.found ? [a.found] : []))
+      // Each result's masked words are restored from the others before they are compared.
+      const repaired = answers.map((a) => (a.found && restore ? uncensor(a.found, hits.filter((h) => h !== a.found)) : a.found))
       let best = -1
-      let bestRank = -1
-      answers.forEach(({ found }, i) => {
-        if (found && rank(found) > bestRank) {
+      answers.forEach((_, i) => {
+        const found = repaired[i]
+        if (!found) return
+        if (best < 0) {
           best = i
-          bestRank = rank(found)
+          return
         }
+        const current = repaired[best]!
+        // Better timing wins; at the same timing, fewer words left masked; then the earlier provider.
+        const byTiming = rank(found) - rank(current)
+        if (byTiming > 0 || (byTiming === 0 && maskedCount(found) < maskedCount(current))) best = i
       })
       if (best >= 0) {
         answers[best]!.attempt.selected = true
-        chosen = answers[best]!.found
+        chosen = repaired[best]!
       }
       // Attempts keep the provider order, custom first.
       const order = (name: LyricsProviderName) => providers.indexOf(name)
