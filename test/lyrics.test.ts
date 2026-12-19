@@ -12,6 +12,8 @@ import { parseSpicyLyrics, spicyAttribution } from "../src/lib/lyrics/spicylyric
 import { parseTtml } from "../src/lib/lyrics/ttml"
 import { parseYrc } from "../src/lib/lyrics/netease"
 import { parseKrc } from "../src/lib/lyrics/kugou"
+import { parseQrc } from "../src/lib/lyrics/qqmusic"
+import { decryptQrc, encryptQrc } from "../src/lib/lyrics/qrc-decrypt"
 import { stripCredits } from "../src/lib/lyrics/chinese-services"
 import { detectScript, normalizeText, parseLrc, textMatches } from "../src/lib/lyrics/utils"
 
@@ -162,6 +164,18 @@ describe("NetEase and QQ Music helpers", () => {
       { songName: "夜に駆ける", artist: "YOASOBI" },
     )
     expect(kugou.map((l) => l.text)).toEqual(["沈むように", "Note: 曲"])
+  })
+
+  it("round-trips QQ's non-standard triple DES and parses QRC", () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>\n<QrcInfos><LyricInfo LyricCount="1"><Lyric_1 LyricType="1" LyricContent="[ti:x]\n[1000,1000]Don&apos;t (1000,400)stop (1400,600)\n[2000,500]夜(2000,250)に(2250,250)\n"/></LyricInfo></QrcInfos>`
+    const hex = encryptQrc(xml)
+    expect(hex).toMatch(/^[0-9A-F]+$/)
+    // Standard 3DES would not decrypt this; check it is not just zlib in the clear.
+    expect(hex.startsWith("78")).toBe(false)
+    const lines = parseQrc(decryptQrc(hex))
+    expect(lines[0]).toMatchObject({ startTime: 1000, endTime: 2000, text: "Don't stop" })
+    expect(lines[0]!.syllables!.map((s) => [s.text, s.startTime, s.endTime])).toEqual([["Don't", 1000, 1400], ["stop", 1400, 2000]])
+    expect(lines[1]!.syllables!.map((s) => [s.text, s.isPartOfWord])).toEqual([["夜", true], ["に", false]])
   })
 
   it("parses KRC word offsets relative to the line start", () => {
@@ -323,7 +337,7 @@ describe("GET /v3/lyrics", () => {
       })
     }) as typeof fetch
 
-    const res = await get(`/v3/lyrics?songName=${encodeURIComponent("夜に駆ける")}&artist=YOASOBI`)
+    const res = await get(`/v3/lyrics?songName=${encodeURIComponent("夜に駆ける")}&artist=YOASOBI&pick=first`)
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.success).toBe(true)
@@ -385,6 +399,26 @@ describe("GET /v3/lyrics", () => {
     expect(qq.data).toMatchObject({ provider: "qqmusic", type: "line", lrc: "[00:01.00]Hello, it's me" })
   })
 
+  it("prefers QQ Music's encrypted QRC over its LRC", async () => {
+    const qrc = encryptQrc(`<QrcInfos><LyricInfo><Lyric_1 LyricType="1" LyricContent="[0,900]Hello (0,400)- (400,100)Adele(500,400)\n[1000,1000]Hello (1000,500)there(1500,500)\n"/></LyricInfo></QrcInfos>`)
+    let body: any
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url)
+      if (u.includes("client_search_cp"))
+        return Response.json({ code: 0, data: { song: { list: [{ songmid: "m1", songid: 42, songname: "Hello", interval: 295, singer: [{ name: "Adele" }], albumname: "25" }] } } })
+      if (u.includes("musicu.fcg")) {
+        body = JSON.parse(String(init?.body))
+        return Response.json({ req: { code: 0, data: { qrc: 1, crypt: 1, lyric: qrc } } })
+      }
+      return new Response("unexpected", { status: 500 })
+    }) as typeof fetch
+
+    const json = await (await get("/v3/lyrics?songName=Hello&artist=Adele&duration=295&provider=qqmusic")).json()
+    expect(body.req.param).toMatchObject({ songID: 42, qrc: 1 })
+    expect(json.data).toMatchObject({ provider: "qqmusic", type: "syllable", lrc: "[00:01.00]Hello there" })
+    expect(json.data.lines[0].syllables.map((x: any) => x.text)).toEqual(["Hello", "there"])
+  })
+
   it("decrypts KuGou KRC, and sends search spaces as %20", async () => {
     const { deflateSync } = await import("node:zlib")
     const key = [0x40, 0x47, 0x61, 0x77, 0x5e, 0x32, 0x74, 0x47, 0x51, 0x36, 0x31, 0x2d, 0xce, 0xd2, 0x6e, 0x69]
@@ -405,6 +439,43 @@ describe("GET /v3/lyrics", () => {
     expect(json.data).toMatchObject({ provider: "kugou", type: "syllable", lrc: "[00:01.00]Hello there" })
     expect(json.data.lines[0].syllables.map((x: any) => x.text)).toEqual(["Hello", "there"])
     expect(urls[0]).toContain("keyword=Hello%20Adele")
+  })
+
+  it("asks every provider and picks word-by-word over line-by-line, earlier provider breaking ties", async () => {
+    const ttml = `<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="0:01.000" end="0:02.000"><span begin="0:01.000" end="0:02.000">Hello</span></p></div></body></tt>`
+    const lrclib = { id: 1, trackName: "Hello", artistName: "Adele", albumName: "25", duration: 295, instrumental: false, plainLyrics: "Hello", syncedLyrics: "[00:01.00]Hello" }
+    let unisonFormat = "ttml"
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url)
+      if (u.includes("lrclib")) return Response.json(lrclib)
+      if (u.includes("unison"))
+        return Response.json({ success: true, data: { song: "Hello", artist: "Adele", format: unisonFormat, lyrics: unisonFormat === "ttml" ? ttml : "[00:01.00]Hello" } })
+      return new Response("down", { status: 500 })
+    }) as typeof fetch
+
+    // Unison comes after LRCLIB in this order, but it is word timed, so it wins.
+    const best = await (await get("/v3/lyrics?songName=Hello&artist=Adele&provider=lrclib,unison,kugou")).json()
+    expect(best.pick).toBe("best")
+    expect(best.data).toMatchObject({ provider: "unison", type: "syllable" })
+    expect(best.attempts).toEqual([
+      { provider: "lrclib", status: "found", type: "line" },
+      { provider: "unison", status: "found", type: "syllable", selected: true },
+      { provider: "kugou", status: "error", message: "KuGou responded with status 500" },
+    ])
+
+    // Both line timed: the earlier provider wins.
+    unisonFormat = "lrc"
+    const tie = await (await get("/v3/lyrics?songName=Hello&artist=Adele&provider=lrclib,unison&nocache=1")).json()
+    expect(tie.data.provider).toBe("lrclib")
+
+    // pick=first stops at the first provider with lyrics.
+    unisonFormat = "ttml"
+    const first = await (await get("/v3/lyrics?songName=Hello&artist=Adele&provider=lrclib,unison&pick=first&nocache=1")).json()
+    expect(first.data.provider).toBe("lrclib")
+    expect(first.attempts.map((a: any) => a.provider)).toEqual(["lrclib"])
+
+    const bad = await get("/v3/lyrics?songName=Hello&pick=fastest")
+    expect(bad.status).toBe(400)
   })
 
   it("searches custom files first, then falls through the online providers in order", async () => {
@@ -455,7 +526,7 @@ describe("GET /v3/lyrics", () => {
     ])
     expect(json.data.lrc).toBe("[00:12.50]然後呢\n[00:15.00]他們說")
     // A custom file answers before any online provider is asked.
-    expect(json.attempts).toEqual([{ provider: "custom", status: "found" }])
+    expect(json.attempts).toEqual([{ provider: "custom", status: "found", type: "line", selected: true }])
     expect(seen).toEqual([])
 
     const miss = await get(`/v3/lyrics?songName=${encodeURIComponent("沒有這首歌")}&artist=Mayday`)
