@@ -184,7 +184,7 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       spotifyId: t.Optional(t.String({ description: "Spotify track ID, ISRC or Apple Music ID for Spicy Lyrics; skips its track search." })),
       provider: t.Optional(
         t.String({
-          description: "Comma-separated providers to try, in order (custom, lrclib, lrcred, spicylyrics, musixmatch). Default: all.",
+          description: "Comma-separated providers to try, in order (custom, unison, lrclib, lrcred, spicylyrics, musixmatch). Default: all.",
         }),
       ),
       nocache: t.Optional(t.String({ description: "Set to 'true' to bypass the cache" })),
