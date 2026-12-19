@@ -13,9 +13,11 @@ import { lrclibProvider } from "./lrclib"
 import { lrcRedProvider } from "./lrcred"
 import { musixmatchProvider } from "./musixmatch"
 import { spicyLyricsProvider } from "./spicylyrics"
+import { unisonProvider } from "./unison"
 import { detectScript, formatLrcTimestamp, normalizeText } from "./utils"
 
 export const lyricsProviders: Record<LyricsProviderName, LyricsProvider> = {
+  unison: unisonProvider,
   lrclib: lrclibProvider,
   lrcred: lrcRedProvider,
   spicylyrics: spicyLyricsProvider,

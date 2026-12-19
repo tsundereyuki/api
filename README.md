@@ -66,10 +66,11 @@ Run checks with `bun test` and `bun x tsc --noEmit`.
 Providers are tried in this order, and the first one with lyrics wins:
 
 1. **Custom files**: `.lrc` and Lyricsfile `.yaml` files in `LYRICS_DIR` (default `./lyrics`), searched recursively. They come first, so your own file always wins over an online result.
-2. **LRCLIB** (lrclib.net): no setup. Uses word timing when the upload has it.
-3. **lrc.red**: no key. Requests send `User-Agent: yuki-api/1.0`, plus `LRC_RED_CONTACT_EMAIL` when set (`yuki-api/1.0 (you@example.com)`), as lrc.red asks clients to say who they are. Most songs have word timing.
-4. **Spicy Lyrics**: needs a server secret key from [developers.spicylyrics.org](https://developers.spicylyrics.org/docs) in `SPICYLYRICS_API_KEY` (keys are invite-only). The song is found with their track search, and only an `exact` match is used. Pass `spotifyId` (a Spotify id, ISRC or Apple Music id) to skip the search.
-5. **Musixmatch**: uses the desktop app API. Set `MUSIXMATCH_USER_TOKEN`; an anonymous token often gets decoy results, which are rejected.
+2. **Unison** (unison.boidu.dev, the Better Lyrics store): no key. TTML is preferred (word timing, duet sides, background vocals); LRC is used when no TTML is found; plain text is skipped. A result more than 4s off `duration` is rejected.
+3. **LRCLIB** (lrclib.net): no setup. Uses word timing when the upload has it.
+4. **lrc.red**: no key. Requests send `User-Agent: yuki-api/1.0`, plus `LRC_RED_CONTACT_EMAIL` when set (`yuki-api/1.0 (you@example.com)`), as lrc.red asks clients to say who they are. Most songs have word timing.
+5. **Spicy Lyrics**: needs a server secret key from [developers.spicylyrics.org](https://developers.spicylyrics.org/docs) in `SPICYLYRICS_API_KEY` (keys are invite-only). The song is found with their track search, and only an `exact` match is used. Pass `spotifyId` (a Spotify id, ISRC or Apple Music id) to skip the search.
+6. **Musixmatch**: uses the desktop app API. Set `MUSIXMATCH_USER_TOKEN`; an anonymous token often gets decoy results, which are rejected.
 
 Change the default order with `LYRICS_PROVIDERS` (e.g. `lrcred,lrclib,custom`), or per request with `provider`.
 

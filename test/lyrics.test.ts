@@ -9,6 +9,7 @@ import { clearCustomLyricsIndex } from "../src/lib/lyrics/custom"
 import { clearMusixmatchToken } from "../src/lib/lyrics/musixmatch"
 import { parseLyricsfile } from "../src/lib/lyrics/lyricsfile"
 import { parseSpicyLyrics, spicyAttribution } from "../src/lib/lyrics/spicylyrics"
+import { parseTtml } from "../src/lib/lyrics/ttml"
 import { detectScript, normalizeText, parseLrc, textMatches } from "../src/lib/lyrics/utils"
 
 const get = (path: string) => app.handle(new Request(`http://localhost${path}`))
@@ -111,6 +112,27 @@ describe("Lyrics helpers", () => {
     const lineOnly = parseLyricsfile({ lines: [{ text: "a", start_ms: 0, end_ms: 9, words: [{ text: "a", start_ms: 0 }] }] })
     expect(lineOnly.type).toBe("line")
     expect(parseLyricsfile({ lines: [{ text: "unsynced" }] }).type).toBe("static")
+  })
+})
+
+describe("TTML", () => {
+  it("parses word timing, joined syllables, background vocals and duet sides", () => {
+    const ttml = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="ja"><body><div>
+      <p begin="0:01.000" end="0:03.000" ttm:agent="v1"><span begin="0:01.000" end="0:01.500">夜</span><span begin="0:01.500" end="0:02.000">に</span> <span begin="0:02.000" end="0:03.000">駆&amp;ける</span><span ttm:role="x-bg"><span begin="0:02.5" end="0:03">(ah)</span></span></p>
+      <p begin="4.5s" end="6000ms" ttm:agent="v2">Second voice</p>
+    </div></body></tt>`
+    const parsed = parseTtml(ttml)
+    expect(parsed.language).toBe("ja")
+    expect(parsed.wordTimed).toBe(true)
+    expect(parsed.lines[0]).toMatchObject({ startTime: 1000, endTime: 3000, text: "夜に 駆&ける" })
+    expect(parsed.lines[0]!.syllables!.map((s) => [s.text, s.isPartOfWord])).toEqual([
+      ["夜", true],
+      ["に", false],
+      ["駆&ける", false],
+    ])
+    expect(parsed.lines[0]!.background).toEqual([{ text: "(ah)", startTime: 2500, endTime: 3000, isPartOfWord: false }])
+    expect(parsed.lines[0]!.oppositeAligned).toBeUndefined()
+    expect(parsed.lines[1]).toEqual({ startTime: 4500, endTime: 6000, text: "Second voice", oppositeAligned: true })
   })
 })
 
@@ -271,10 +293,30 @@ describe("GET /v3/lyrics", () => {
     expect(json.data.lines[0]).toEqual({ startTime: 800, endTime: null, timestamp: "[00:00.80]", text: "沈むように溶けてゆくように" })
     expect(json.attempts.map((a: any) => [a.provider, a.status])).toEqual([
       ["custom", "skipped"],
+      ["unison", "not_found"],
       ["lrclib", "found"],
     ])
-    expect(urls[0]).toContain("/get?")
-    expect(urls[0]).toContain(encodeURIComponent("夜に駆ける"))
+    expect(urls[0]).toContain("unison.boidu.dev/lyrics?")
+    expect(urls[1]).toContain("/get?")
+    expect(urls[1]).toContain(encodeURIComponent("夜に駆ける"))
+  })
+
+  it("takes TTML from Unison, and falls back to LRC when that is all it has", async () => {
+    const ttml = `<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="0:01.000" end="0:02.000"><span begin="0:01.000" end="0:02.000">Hello</span></p></div></body></tt>`
+    let format = "ttml"
+    globalThis.fetch = (async (url: string | URL | Request) =>
+      String(url).includes("unison")
+        ? Response.json({ success: true, data: { song: "Hello", artist: "Adele", format, syncType: "richsync", lyrics: format === "ttml" ? ttml : "[00:01.00]Hello" } })
+        : new Response("unexpected", { status: 500 })) as typeof fetch
+
+    const json = await (await get("/v3/lyrics?songName=Hello&artist=Adele&provider=unison")).json()
+    expect(json.data).toMatchObject({ provider: "unison", type: "syllable", synced: true, lrc: "[00:01.00]Hello" })
+    expect(json.data.lines[0].syllables[0]).toMatchObject({ text: "Hello", startTime: 1000, endTime: 2000 })
+
+    format = "lrc"
+    const lrc = await (await get("/v3/lyrics?songName=Hello&artist=Adele&provider=unison&nocache=1")).json()
+    expect(lrc.data).toMatchObject({ provider: "unison", type: "line", synced: true })
+    expect(lrc.data.lines[0]).toMatchObject({ startTime: 1000, text: "Hello" })
   })
 
   it("searches custom files first, then falls through the online providers in order", async () => {
@@ -305,6 +347,7 @@ describe("GET /v3/lyrics", () => {
       seen.push(u)
       if (u.includes("lrclib")) return new Response("[]", { status: u.includes("/get") ? 404 : 200 })
       if (u.includes("lrc.red")) return Response.json({ hits: [], next: null })
+      if (u.includes("unison")) return Response.json({ success: false, code: "NOT_FOUND" }, { status: 404 })
       if (u.includes("token.get")) return Response.json({ message: { header: { status_code: 401, hint: "captcha" } } })
       return new Response("unexpected", { status: 500 })
     }) as typeof fetch
@@ -328,6 +371,7 @@ describe("GET /v3/lyrics", () => {
     expect(miss.status).toBe(404)
     expect((await miss.json()).attempts.map((a: any) => [a.provider, a.status])).toEqual([
       ["custom", "not_found"],
+      ["unison", "not_found"],
       ["lrclib", "not_found"],
       ["lrcred", "not_found"],
       ["spicylyrics", "skipped"],

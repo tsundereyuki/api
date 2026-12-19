@@ -1,6 +1,6 @@
-export type LyricsProviderName = "lrclib" | "lrcred" | "spicylyrics" | "musixmatch" | "custom"
+export type LyricsProviderName = "unison" | "lrclib" | "lrcred" | "spicylyrics" | "musixmatch" | "custom"
 
-export const LYRICS_PROVIDER_ORDER: LyricsProviderName[] = ["custom", "lrclib", "lrcred", "spicylyrics", "musixmatch"]
+export const LYRICS_PROVIDER_ORDER: LyricsProviderName[] = ["custom", "unison", "lrclib", "lrcred", "spicylyrics", "musixmatch"]
 
 export type LyricsSyncType = "syllable" | "line" | "static"
 
