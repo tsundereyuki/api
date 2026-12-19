@@ -1,5 +1,8 @@
 import {
+  LYRICS_PICK_MODES,
   LYRICS_PROVIDER_ORDER,
+  type LyricsPickMode,
+  type LyricsSyncType,
   LyricsProviderSkip,
   type LyricsAttempt,
   type LyricsLine,
@@ -57,7 +60,7 @@ export function clearLyricsCache(): void {
   cache.clear()
 }
 
-function cacheKey(query: LyricsQuery, providers: LyricsProviderName[]): string {
+function cacheKey(query: LyricsQuery, providers: LyricsProviderName[], pick: LyricsPickMode): string {
   return JSON.stringify([
     normalizeText(query.songName),
     normalizeText(query.artist),
@@ -65,6 +68,7 @@ function cacheKey(query: LyricsQuery, providers: LyricsProviderName[]): string {
     query.duration ? Math.round(query.duration) : null,
     query.spotifyId ?? null,
     providers,
+    pick,
   ])
 }
 
@@ -77,35 +81,98 @@ export function getDefaultProviders(): LyricsProviderName[] {
   return configured.length ? [...new Set(configured)] : LYRICS_PROVIDER_ORDER
 }
 
-/** Tries each provider in order and returns the first lyrics found. */
+/** Default pick mode: LYRICS_PICK ("best" or "first") when set, else "best". */
+export function getDefaultPick(): LyricsPickMode {
+  const configured = process.env.LYRICS_PICK?.trim().toLowerCase()
+  return LYRICS_PICK_MODES.includes(configured as LyricsPickMode) ? (configured as LyricsPickMode) : "best"
+}
+
+type Found = Omit<LyricsResult, "script">
+
+/** Higher is better: word-timed, then line-timed, then unsynced text, then an instrumental marker. */
+const SYNC_RANK: Record<LyricsSyncType, number> = { syllable: 3, line: 2, static: 1 }
+function rank(found: Found): number {
+  if (!found.lines.length) return 0
+  return SYNC_RANK[found.type] ?? 0
+}
+
+async function ask(name: LyricsProviderName, query: LyricsQuery): Promise<{ attempt: LyricsAttempt; found: Found | null }> {
+  try {
+    const found = await lyricsProviders[name](query)
+    if (found) return { attempt: { provider: name, status: "found", type: found.type }, found }
+    return { attempt: { provider: name, status: "not_found" }, found: null }
+  } catch (err: any) {
+    if (err instanceof LyricsProviderSkip) return { attempt: { provider: name, status: "skipped", message: err.message }, found: null }
+    return { attempt: { provider: name, status: "error", message: err?.message || String(err) }, found: null }
+  }
+}
+
+/**
+ * Finds lyrics with the given providers. With pick "best" (the default), custom files still win
+ * outright when they have the song; otherwise every other provider is asked at once and the best
+ * timed lyrics are returned. With pick "first", providers are tried in order and the first wins.
+ */
 export async function searchLyrics(
   query: LyricsQuery,
   providers: LyricsProviderName[] = getDefaultProviders(),
-  options: { skipCache?: boolean } = {},
+  options: { skipCache?: boolean; pick?: LyricsPickMode } = {},
 ): Promise<LyricsSearchOutcome> {
-  const key = cacheKey(query, providers)
+  const pick = options.pick ?? getDefaultPick()
+  const key = cacheKey(query, providers, pick)
   if (!options.skipCache) {
     const hit = cache.get(key)
     if (hit && hit.expiresAt > Date.now()) return { ...hit.value, cached: true }
   }
 
   const attempts: LyricsAttempt[] = []
-  let result: LyricsResult | null = null
+  let chosen: Found | null = null
 
-  for (const name of providers) {
-    try {
-      const found = await lyricsProviders[name](query)
+  if (pick === "first") {
+    for (const name of providers) {
+      const { attempt, found } = await ask(name, query)
+      attempts.push(attempt)
       if (found) {
-        result = { ...found, lines: withTimestamps(found.lines), script: detectScript(found.plain || found.track.title) }
-        attempts.push({ provider: name, status: "found" })
+        attempt.selected = true
+        chosen = found
         break
       }
-      attempts.push({ provider: name, status: "not_found" })
-    } catch (err: any) {
-      if (err instanceof LyricsProviderSkip) attempts.push({ provider: name, status: "skipped", message: err.message })
-      else attempts.push({ provider: name, status: "error", message: err?.message || String(err) })
+    }
+  } else {
+    // Your own files are the answer when they have the song; the online providers are not asked.
+    let rest = providers
+    if (providers.includes("custom")) {
+      const { attempt, found } = await ask("custom", query)
+      if (found) {
+        attempt.selected = true
+        chosen = found
+      }
+      attempts.push(attempt)
+      rest = providers.filter((p) => p !== "custom")
+    }
+    if (!chosen) {
+      const answers = await Promise.all(rest.map((name) => ask(name, query)))
+      let best = -1
+      let bestRank = -1
+      answers.forEach(({ found }, i) => {
+        if (found && rank(found) > bestRank) {
+          best = i
+          bestRank = rank(found)
+        }
+      })
+      if (best >= 0) {
+        answers[best]!.attempt.selected = true
+        chosen = answers[best]!.found
+      }
+      // Attempts keep the provider order, custom first.
+      const order = (name: LyricsProviderName) => providers.indexOf(name)
+      attempts.push(...answers.map((a) => a.attempt))
+      attempts.sort((a, b) => order(a.provider) - order(b.provider))
     }
   }
+
+  const result: LyricsResult | null = chosen
+    ? { ...chosen, lines: withTimestamps(chosen.lines), script: detectScript(chosen.plain || chosen.track.title) }
+    : null
 
   // Do not cache a miss caused only by provider errors; a retry may succeed.
   const onlyErrors = !result && attempts.some((a) => a.status === "error")

@@ -63,7 +63,12 @@ Run checks with `bun test` and `bun x tsc --noEmit`.
 
 `currentLine` is the index into `data.lines` being sung at `progressMs` (`null` before the first line or for unsynced lyrics). `current: false` means nothing is playing and the last played track was used.
 
-Providers are tried in this order, and the first one with lyrics wins:
+How a provider is chosen (`pick`, or `LYRICS_PICK` in the environment):
+
+- **`best`** (default): your custom files win when they have the song. Otherwise every other provider is asked at the same time, and the best-timed lyrics are returned: word by word, then line by line, then unsynced. A tie goes to the provider listed first. `attempts` lists each provider with the timing it found (`type`) and marks the one returned with `selected: true`.
+- **`first`**: providers are tried one at a time, in order, and the first with lyrics wins. This is quicker and makes fewer requests.
+
+The providers, in their default order:
 
 1. **Custom files**: `.lrc` and Lyricsfile `.yaml` files in `LYRICS_DIR` (default `./lyrics`), searched recursively. They come first, so your own file always wins over an online result.
 2. **Unison** (unison.boidu.dev, the Better Lyrics store): no key. TTML is preferred (word timing, duet sides, background vocals); LRC is used when no TTML is found; plain text is skipped. A result more than 4s off `duration` is rejected.
@@ -72,10 +77,10 @@ Providers are tried in this order, and the first one with lyrics wins:
 5. **Spicy Lyrics**: needs a server secret key from [developers.spicylyrics.org](https://developers.spicylyrics.org/docs) in `SPICYLYRICS_API_KEY` (keys are invite-only). The song is found with their track search, and only an `exact` match is used. Pass `spotifyId` (a Spotify id, ISRC or Apple Music id) to skip the search.
 6. **Musixmatch**: uses the desktop app API. Set `MUSIXMATCH_USER_TOKEN`; an anonymous token often gets decoy results, which are rejected.
 7. **NetEase Cloud Music** (music.163.com): no key. Word-timed YRC when the song has it, else LRC. Only a hit whose title and a credited artist match, within 4s of `duration`, is used.
-8. **QQ Music** (y.qq.com): no key. Line-timed LRC (QQ's word-timed QRC is served encrypted). Same matching as NetEase.
+8. **QQ Music** (y.qq.com): no key. Word-timed QRC (decrypted locally; QQ uses its own triple-DES variant), else LRC. Same matching as NetEase.
 9. **KuGou Music** (kugou.com): no key. Word-timed KRC (decrypted locally), else LRC. Same matching as NetEase.
 
-Change the default order with `LYRICS_PROVIDERS` (e.g. `lrcred,lrclib,custom`), or per request with `provider`.
+Choose and order the providers with `LYRICS_PROVIDERS` (e.g. `lrcred,lrclib,custom`), or per request with `provider`, e.g. `/v3/lyrics?songName=Lemon&provider=netease,qqmusic,kugou`. Only the providers listed are used.
 
 Query parameters: `songName` (alias `q`; required only with `autoget=false`), `autoget` (`true` by default), `artist`, `album`, `duration` (seconds), `spotifyId`, `provider` (a comma-separated subset and order, e.g. `provider=custom,lrclib`), and `nocache=true`.
 

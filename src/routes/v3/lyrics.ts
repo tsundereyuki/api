@@ -1,5 +1,5 @@
 import { Elysia, t } from "elysia"
-import { getDefaultProviders, searchLyrics } from "../../lib/lyrics"
+import { getDefaultPick, getDefaultProviders, searchLyrics } from "../../lib/lyrics"
 import { detectScript } from "../../lib/lyrics/utils"
 import { SpotifyAuthError, SpotifyConfigError, getCurrentlyPlaying } from "../../lib/spotify"
 import { LYRICS_PROVIDER_ORDER, type LyricsLine, type LyricsProviderName, type LyricsQuery } from "../../types/lyrics"
@@ -76,9 +76,12 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       description:
         "Without `songName`, gets lyrics for the track playing on the owner's Spotify account (or the last played one); turn this off with `autoget=false`. " +
         "The response then includes `nowPlaying` with playback progress and `currentLine`, the index of the line being sung. " +
-        "Finds lyrics for a song, trying providers in order: custom .lrc/Lyricsfile .yaml files, then LRCLIB, lrc.red, Spicy Lyrics, and Musixmatch. " +
+        "Finds lyrics for a song. Your own .lrc/Lyricsfile .yaml files win when they have it; otherwise every provider is asked at once " +
+        "(Unison, LRCLIB, lrc.red, Spicy Lyrics, Musixmatch, NetEase, QQ Music, KuGou) and the best timed lyrics are returned: " +
+        "word by word first, then line by line, then unsynced, ties going to the earlier provider (`pick=best`, the default). " +
+        "`pick=first` tries the providers one at a time instead and returns the first lyrics found. Choose and order the providers with `provider`. " +
         "Song and artist names may be in any language or script (Thai, English, Japanese, Korean, Traditional and Simplified Chinese, and others); " +
-        "pass them URL-encoded. Returns time-synced lines (with syllable timing from Spicy Lyrics when available), LRC text, and plain text. " +
+        "pass them URL-encoded. Returns time-synced lines (with syllable timing when available), LRC text, and plain text. " +
         "Times are in milliseconds. Show `data.attribution` with the lyrics: Spicy Lyrics and lrc.red require credit.",
       tags: ["Lyrics"],
     },
@@ -96,7 +99,15 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       spotifyId: t.Optional(t.String({ description: "Spotify track ID, ISRC or Apple Music ID for Spicy Lyrics; skips its track search." })),
       provider: t.Optional(
         t.String({
-          description: "Comma-separated providers to try, in order (custom, unison, lrclib, lrcred, spicylyrics, musixmatch, netease, qqmusic, kugou). Default: all.",
+          description:
+            "Comma-separated providers to use (custom, unison, lrclib, lrcred, spicylyrics, musixmatch, netease, qqmusic, kugou). " +
+            "Their order breaks ties with pick=best and sets the order with pick=first. Default: LYRICS_PROVIDERS, else all.",
+        }),
+      ),
+      pick: t.Optional(
+        t.String({
+          description:
+            "best (default): ask all providers and return word-by-word lyrics first, then line-by-line. first: return the first provider's lyrics. Default: LYRICS_PICK, else best.",
         }),
       ),
       nocache: t.Optional(t.String({ description: "Set to 'true' to bypass the cache" })),
@@ -150,6 +161,11 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       set.status = 400
       return { success: false, error: providers }
     }
+    const pick = query.pick ? query.pick.trim().toLowerCase() : getDefaultPick()
+    if (pick !== "best" && pick !== "first") {
+      set.status = 400
+      return { success: false, error: "'pick' must be best or first" }
+    }
 
     let duration: number | undefined
     if (query.duration) {
@@ -167,10 +183,11 @@ export const lyricsRoute = new Elysia({ prefix: "/v3/lyrics" }).get(
       duration,
       spotifyId: query.spotifyId?.trim() || undefined,
     }
-    const { result, attempts, cached } = await searchLyrics(search, providers, { skipCache })
+    const { result, attempts, cached } = await searchLyrics(search, providers, { skipCache, pick })
     const meta = {
       query: { ...search, script: detectScript(`${songName} ${search.artist ?? ""}`) },
       autoget: Boolean(fromSpotify),
+      pick,
       ...(nowPlaying ? { nowPlaying } : {}),
       attempts,
       cached,

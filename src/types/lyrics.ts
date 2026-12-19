@@ -83,7 +83,19 @@ export interface LyricsAttempt {
   provider: LyricsProviderName
   status: LyricsAttemptStatus
   message?: string
+  /** How the lyrics found by this provider are timed (status "found" only). */
+  type?: LyricsSyncType
+  /** True for the provider whose lyrics were returned. */
+  selected?: boolean
 }
+
+/**
+ * How a provider is chosen. "best" asks every provider at once and returns the best timed lyrics
+ * (word by word, then line by line, then unsynced), ties going to the earlier provider. "first"
+ * tries providers in order and returns the first lyrics found.
+ */
+export type LyricsPickMode = "best" | "first"
+export const LYRICS_PICK_MODES: LyricsPickMode[] = ["best", "first"]
 
 /** A provider returns null when it has no lyrics for the query. */
 export type LyricsProvider = (query: LyricsQuery) => Promise<Omit<LyricsResult, "script"> | null>
