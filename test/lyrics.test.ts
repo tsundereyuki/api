@@ -141,6 +141,41 @@ describe("TTML", () => {
   })
 })
 
+describe("Lyrics defaults and masked words", () => {
+  it("searches custom first; LYRICS_PROVIDERS is optional", async () => {
+    const { getDefaultProviders } = await import("../src/lib/lyrics")
+    const saved = process.env.LYRICS_PROVIDERS
+    try {
+      delete process.env.LYRICS_PROVIDERS
+      expect(getDefaultProviders()[0]).toBe("custom")
+      expect(getDefaultProviders()).toHaveLength(9)
+      process.env.LYRICS_PROVIDERS = "netease,custom,kugou"
+      expect(getDefaultProviders()).toEqual(["custom", "netease", "kugou"])
+      process.env.LYRICS_PROVIDERS = "lrclib"
+      expect(getDefaultProviders()).toEqual(["custom", "lrclib"])
+    } finally {
+      if (saved === undefined) delete process.env.LYRICS_PROVIDERS
+      else process.env.LYRICS_PROVIDERS = saved
+    }
+  })
+
+  it("fills a partly masked word only when one known word fits", async () => {
+    const { uncensor } = await import("../src/lib/lyrics/uncensor")
+    const make = (text: string) => ({
+      provider: "qqmusic" as const, track: { title: "t", artist: null, album: null, duration: null }, type: "line" as const,
+      synced: true, instrumental: false, lines: [{ startTime: 0, endTime: null, text }], lrc: "", plain: text, source: null,
+      attribution: { provider: "x", url: null },
+    })
+    expect(uncensor(make("B***H, sit down")).lines[0]!.text).toBe("BITCH, sit down")
+    expect(uncensor(make("Smoke w**d")).lines[0]!.text).toBe("Smoke weed")
+    // Each partial mask fits one listed word; a word that is all stars is left alone without a reference.
+    expect(uncensor(make("d**n **** d**e")).lines[0]!.text).toBe("damn **** dope")
+    expect(uncensor(make("No masks here")).lines[0]!.text).toBe("No masks here")
+    // A reference copy fills masks whose star count is off by one.
+    expect(uncensor(make("Starboy mother****king"), [make("Starboy motherfucking")]).lines[0]!.text).toBe("Starboy motherfucking")
+  })
+})
+
 describe("NetEase and QQ Music helpers", () => {
   it("parses YRC word timing and skips JSON credit lines", () => {
     const lines = parseYrc('{"t":0,"c":[{"tx":"作词: "},{"tx":"Ayase"}]}\n[1000,2000](1000,300,0)wan(1300,200,0)ted (1500,500,0)you\n[3000,1000](3000,500,0)夜(3500,500,0)に')
@@ -666,6 +701,31 @@ describe("GET /v3/lyrics", () => {
     expect(res.status).toBe(404)
     const json = await res.json()
     expect(json.success).toBe(false)
-    expect(json.attempts.map((a: any) => a.status)).toEqual(["not_found", "skipped"])
+    // custom is searched first even when listed after lrclib.
+    expect(json.attempts.map((a: any) => [a.provider, a.status])).toEqual([["custom", "skipped"], ["lrclib", "not_found"]])
+  })
+
+  it("restores masked words from another provider's copy, and prefers the unmasked copy", async () => {
+    const lrclib = { id: 1, trackName: "Song", artistName: "Artist", albumName: null, duration: 200, instrumental: false, plainLyrics: "x", syncedLyrics: "[00:01.00]Shake it, bitch, don't stop\n[00:03.00]Damn right" }
+    const yrc = "[1000,2000](1000,500,0)Shake (1500,500,0)it, (2000,500,0)b***h, (2500,250,0)don't (2750,250,0)stop\n[3000,1000](3000,500,0)**** (3500,500,0)right"
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url)
+      if (u.includes("lrclib")) return Response.json(lrclib)
+      if (u.includes("163.com/api/search/get"))
+        return Response.json({ code: 200, result: { songs: [{ id: 7, name: "Song", duration: 200000, artists: [{ name: "Artist" }], album: { name: "A" } }] } })
+      if (u.includes("163.com/api/song/lyric/v1")) return Response.json({ code: 200, yrc: { lyric: yrc } })
+      return new Response("down", { status: 500 })
+    }) as typeof fetch
+
+    // NetEase is word timed, so it wins, with its masks filled in from LRCLIB's copy.
+    const json = await (await get("/v3/lyrics?songName=Song&artist=Artist&provider=lrclib,netease")).json()
+    expect(json.data.provider).toBe("netease")
+    expect(json.data.lines.map((l: any) => l.text)).toEqual(["Shake it, bitch, don't stop", "Damn right"])
+    expect(json.data.lines[0].syllables[2].text).toBe("bitch,")
+    expect(json.data.lines[1].syllables[0].text).toBe("Damn")
+    expect(json.data.lrc).toContain("Damn right")
+
+    const off = await (await get("/v3/lyrics?songName=Song&artist=Artist&provider=lrclib,netease&uncensor=false")).json()
+    expect(off.data.lines[1].text).toBe("**** right")
   })
 })
