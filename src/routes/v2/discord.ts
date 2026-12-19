@@ -1,5 +1,5 @@
 import { Elysia, redirect, t } from "elysia"
-import type { ElysiaWS } from "elysia/ws"
+import { websocket } from "elysia/websocket"
 import type { Redis } from "ioredis"
 import type { RedisService } from "../../redis/service"
 import { PRESENCE_CHANNEL } from "../../redis/service"
@@ -81,6 +81,7 @@ function createTargetPlugin({ redis, prefix, clients, resolve, paramName }: Disc
   return new Elysia({ prefix })
     .get(
       root,
+      detail("Get tracked target", "Returns cached data for the configured tracked target."),
       async ({ params }) => {
         const targetUserId = resolve(params)
         if (!targetUserId) return { success: false, error: "Unknown tracked target" }
@@ -88,10 +89,10 @@ function createTargetPlugin({ redis, prefix, clients, resolve, paramName }: Disc
         if (!user) return { success: false, error: "No cached data for tracked target" }
         return { success: true, data: user } satisfies ApiResponse<DiscordUserPayload>
       },
-      detail("Get tracked target", "Returns cached data for the configured tracked target."),
     )
     .get(
       sub("profile"),
+      detail("Get tracked target profile", "Returns cached profile information (username, avatar, banner, accent color, badges, guild)."),
       async ({ params, set }) => {
         const targetUserId = resolve(params)
         if (!targetUserId) {
@@ -105,10 +106,10 @@ function createTargetPlugin({ redis, prefix, clients, resolve, paramName }: Disc
         }
         return { success: true, data: profile } satisfies ApiResponse<DiscordProfile>
       },
-      detail("Get tracked target profile", "Returns cached profile information (username, avatar, banner, accent color, badges, guild)."),
     )
     .get(
       sub("presence"),
+      detail("Get tracked target presence", "Returns cached presence data (status, activities, Spotify, devices)."),
       async ({ params, set }) => {
         const targetUserId = resolve(params)
         if (!targetUserId) {
@@ -122,10 +123,10 @@ function createTargetPlugin({ redis, prefix, clients, resolve, paramName }: Disc
         }
         return { success: true, data: presence }
       },
-      detail("Get tracked target presence", "Returns cached presence data (status, activities, Spotify, devices)."),
     )
     .get(
       sub("status"),
+      detail("Get tracked target status", "Returns a lightweight payload with only target ID and current status."),
       async ({ params, set }) => {
         const targetUserId = resolve(params)
         if (!targetUserId) {
@@ -142,10 +143,10 @@ function createTargetPlugin({ redis, prefix, clients, resolve, paramName }: Disc
           data: { id: user.id, status: user.status },
         }
       },
-      detail("Get tracked target status", "Returns a lightweight payload with only target ID and current status."),
     )
     .get(
       sub("badges"),
+      detail("Get tracked target badges", "Returns the target's Discord badges (resolved names) and raw public_flags bitfield."),
       async ({ params, set }) => {
         const targetUserId = resolve(params)
         if (!targetUserId) {
@@ -166,10 +167,10 @@ function createTargetPlugin({ redis, prefix, clients, resolve, paramName }: Disc
           },
         }
       },
-      detail("Get tracked target badges", "Returns the target's Discord badges (resolved names) and raw public_flags bitfield."),
     )
     .get(
       sub("guild"),
+      detail("Get tracked target guild info", "Returns the target's current guild context and primary guild (clan) tag."),
       async ({ params, set }) => {
         const targetUserId = resolve(params)
         if (!targetUserId) {
@@ -191,10 +192,15 @@ function createTargetPlugin({ redis, prefix, clients, resolve, paramName }: Disc
           },
         }
       },
-      detail("Get tracked target guild info", "Returns the target's current guild context and primary guild (clan) tag."),
     )
     .get(
       sub("live"),
+      detail(
+        "Live presence stream (SSE)",
+        "Opens a Server-Sent Events connection that streams presence updates in real time. " +
+          "Emits `presence_update` events when the target's presence changes. " +
+          "Includes a heartbeat comment every 30 seconds.",
+      ),
       ({ request, params }) => {
         const targetUserId = resolve(params)
         if (!targetUserId) {
@@ -213,12 +219,6 @@ function createTargetPlugin({ redis, prefix, clients, resolve, paramName }: Disc
           },
         })
       },
-      detail(
-        "Live presence stream (SSE)",
-        "Opens a Server-Sent Events connection that streams presence updates in real time. " +
-          "Emits `presence_update` events when the target's presence changes. " +
-          "Includes a heartbeat comment every 30 seconds.",
-      ),
     )
 }
 
@@ -240,7 +240,7 @@ function createRedirects(firstBotAlias?: string) {
 
 export function createDiscordRoutes(redis: RedisService, subscriber: Redis, targets: DiscordTargets) {
   const clients = new Map<string, SSEClient>()
-  const sockets = new Map<string, { userId: string; socket: ElysiaWS; updated: boolean }>()
+  const sockets = new Map<string, { userId: string; socket: { send(data: unknown): unknown; close(code?: number, reason?: string): void }; updated: boolean }>()
   const botIdByAlias = new Map(targets.bots.map((bot) => [bot.alias, bot.id]))
   const resolveTarget = (target = "user1") => {
     if (target === "user1") return targets.user1
@@ -289,6 +289,7 @@ export function createDiscordRoutes(redis: RedisService, subscriber: Redis, targ
   subscriber.on("message", onMessage)
 
   const app = new Elysia()
+    .use(websocket())
     .ws("/ws/discord", {
       query: t.Object({ target: t.Optional(t.String({ description: "user1 (default), user2, or a configured bot alias" })) }),
       beforeHandle({ query, set }) {
@@ -298,7 +299,7 @@ export function createDiscordRoutes(redis: RedisService, subscriber: Redis, targ
         }
       },
       async open(socket) {
-        const client = { userId: resolveTarget(socket.data.query.target)!, socket, updated: false }
+        const client = { userId: resolveTarget(socket.query.target)!, socket, updated: false }
         sockets.set(socket.id, client)
         try {
           const user = await redis.getUser(client.userId)

@@ -3,6 +3,13 @@ import { socials } from "../lib/socials"
 
 export const socialsRoute = new Elysia({ prefix: "/socials" }).get(
   "/:name",
+  {
+    detail: {
+      summary: "Open a social profile",
+      description: "Redirects a known social name to its configured profile URL.",
+      tags: ["Utilities"],
+    },
+  },
   ({ params, set, redirect }) => {
     const url = socials[params.name]
 
@@ -12,12 +19,5 @@ export const socialsRoute = new Elysia({ prefix: "/socials" }).get(
     }
 
     return redirect(url, 302)
-  },
-  {
-    detail: {
-      summary: "Open a social profile",
-      description: "Redirects a known social name to its configured profile URL.",
-      tags: ["Utilities"],
-    },
   },
 )

@@ -1,4 +1,5 @@
 import { Elysia, redirect, t } from "elysia"
+import { websocket } from "elysia/websocket"
 import { SpotifyStatusStream } from "../../lib/spotify-status-stream"
 import { backgroundsVersion, stopBackgroundScan } from "../../lib/background-scan"
 import type { SpotifyCurrentlyPlaying } from "../../types/spotify"
@@ -54,6 +55,7 @@ export function createSpotifyWebSocketRoute(
   }, intervalMs)
 
   return new Elysia()
+    .use(websocket())
     .ws("/ws/spotify", {
       open(ws) { stream.connect(ws) },
       close(ws) { stream.disconnect(ws.id) },
@@ -73,6 +75,15 @@ export function createSpotifyWebSocketRoute(
 export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
   .get(
     "",
+    {
+      ...detail(
+        "Spotify Overview",
+        "Returns the currently playing song if authorized, or authentication status with login link.",
+      ),
+      query: t.Object({
+        nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
+      }),
+    },
     async ({ query, set }) => {
       const clientId = getSpotifyClientId()
       if (!clientId) {
@@ -111,27 +122,9 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         return handleError(err, set)
       }
     },
-    {
-      ...detail(
-        "Spotify Overview",
-        "Returns the currently playing song if authorized, or authentication status with login link.",
-      ),
-      query: t.Object({
-        nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
-      }),
-    },
   )
   .get(
     "/now-playing",
-    async ({ query, set }) => {
-      try {
-        const skipCache = query.nocache === "true" || query.nocache === "1"
-        const data = await getCurrentlyPlaying(skipCache)
-        return { success: true, data }
-      } catch (err) {
-        return handleError(err, set)
-      }
-    },
     {
       ...detail(
         "Get Spotify Currently Playing Song",
@@ -141,9 +134,6 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
       }),
     },
-  )
-  .get(
-    "/currently-playing",
     async ({ query, set }) => {
       try {
         const skipCache = query.nocache === "true" || query.nocache === "1"
@@ -153,6 +143,9 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/currently-playing",
     {
       ...detail(
         "Get Spotify Currently Playing Song (Alias)",
@@ -162,9 +155,24 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         nocache: t.Optional(t.String({ description: "Set to 'true' to bypass in-memory cache" })),
       }),
     },
+    async ({ query, set }) => {
+      try {
+        const skipCache = query.nocache === "true" || query.nocache === "1"
+        const data = await getCurrentlyPlaying(skipCache)
+        return { success: true, data }
+      } catch (err) {
+        return handleError(err, set)
+      }
+    },
   )
   .get(
     "/recent",
+    {
+      ...detail("Get Spotify Recently Played Tracks", "Returns recently played tracks from Spotify."),
+      query: t.Object({
+        limit: t.Optional(t.String({ description: "Number of tracks to return (default 10)" })),
+      }),
+    },
     async ({ query, set }) => {
       try {
         const limit = query.limit ? Number(query.limit) : 10
@@ -174,15 +182,10 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         return handleError(err, set)
       }
     },
-    {
-      ...detail("Get Spotify Recently Played Tracks", "Returns recently played tracks from Spotify."),
-      query: t.Object({
-        limit: t.Optional(t.String({ description: "Number of tracks to return (default 10)" })),
-      }),
-    },
   )
   .get(
     "/login",
+    detail("Spotify OAuth Login", "Redirects to Spotify to authorize access to currently playing track."),
     ({ request, redirect: redir, set }) => {
       try {
         const redirectUri = resolveRedirectUri(request)
@@ -192,10 +195,10 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         return handleError(err, set)
       }
     },
-    detail("Spotify OAuth Login", "Redirects to Spotify to authorize access to currently playing track."),
   )
   .get(
     "/auth/login",
+    detail("Spotify OAuth Login (Alias)", "Alias for /v2/spotify/login."),
     ({ request, redirect: redir, set }) => {
       try {
         const redirectUri = resolveRedirectUri(request)
@@ -205,38 +208,9 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         return handleError(err, set)
       }
     },
-    detail("Spotify OAuth Login (Alias)", "Alias for /v2/spotify/login."),
   )
   .get(
     "/callback",
-    async ({ request, query, set }) => {
-      const code = query.code
-      const error = query.error
-
-      if (error) {
-        set.status = 400
-        return { success: false, error: `Spotify authorization failed: ${error}` }
-      }
-
-      if (!code) {
-        set.status = 400
-        return { success: false, error: "Missing authorization code" }
-      }
-
-      try {
-        const redirectUri = resolveRedirectUri(request)
-        const tokens = await exchangeCodeForTokens(code, redirectUri)
-
-        return {
-          success: true,
-          message: "Spotify authorized successfully! Your currently playing song is now live at /v2/spotify/now-playing.",
-          refreshToken: tokens.refresh_token,
-          tip: "To persist your session across restarts without Redis, you can also add this refresh token to your .env: SPOTIFY_REFRESH_TOKEN=" + (tokens.refresh_token || ""),
-        }
-      } catch (err: any) {
-        return handleError(err, set)
-      }
-    },
     {
       ...detail("Spotify OAuth Callback", "Exchanges Spotify authorization code for access and refresh tokens."),
       query: t.Object({
@@ -244,9 +218,6 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         error: t.Optional(t.String({ description: "Error returned by Spotify" })),
       }),
     },
-  )
-  .get(
-    "/auth/callback",
     async ({ request, query, set }) => {
       const code = query.code
       const error = query.error
@@ -275,12 +246,43 @@ export const spotifyRoute = new Elysia({ prefix: "/v2/spotify" })
         return handleError(err, set)
       }
     },
+  )
+  .get(
+    "/auth/callback",
     {
       ...detail("Spotify OAuth Callback (Alias)", "Alias for /v2/spotify/callback."),
       query: t.Object({
         code: t.Optional(t.String({ description: "Authorization code returned by Spotify" })),
         error: t.Optional(t.String({ description: "Error returned by Spotify" })),
       }),
+    },
+    async ({ request, query, set }) => {
+      const code = query.code
+      const error = query.error
+
+      if (error) {
+        set.status = 400
+        return { success: false, error: `Spotify authorization failed: ${error}` }
+      }
+
+      if (!code) {
+        set.status = 400
+        return { success: false, error: "Missing authorization code" }
+      }
+
+      try {
+        const redirectUri = resolveRedirectUri(request)
+        const tokens = await exchangeCodeForTokens(code, redirectUri)
+
+        return {
+          success: true,
+          message: "Spotify authorized successfully! Your currently playing song is now live at /v2/spotify/now-playing.",
+          refreshToken: tokens.refresh_token,
+          tip: "To persist your session across restarts without Redis, you can also add this refresh token to your .env: SPOTIFY_REFRESH_TOKEN=" + (tokens.refresh_token || ""),
+        }
+      } catch (err: any) {
+        return handleError(err, set)
+      }
     },
   )
 

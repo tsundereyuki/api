@@ -1,4 +1,4 @@
-import YAML from "js-yaml"
+import * as YAML from "js-yaml"
 import type { LyricsLine, LyricsSyllable, LyricsSyncType } from "../../types/lyrics"
 import { linesToLrc, linesToPlain } from "./utils"
 
